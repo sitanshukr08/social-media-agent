@@ -1,0 +1,16 @@
+{
+  "musetalk/models/musetalkV15/musetalk.json": "5b6923aee04d71692e0e9846c471e0a4ea07a4f686d39545e472bd4ba17e1b47",
+  "musetalk/models/musetalkV15/unet.pth": "7ebf6c98c181e20838e4c0054e96e944ac60d5d692cc01db42839fe11b787007",
+  "musetalk/models/sd-vae/config.json": "92d3dfb746fca211a2c9e019e285f8597412211728dce3c5bcf4eda0f2d62e7e",
+  "musetalk/models/sd-vae/diffusion_pytorch_model.bin": "1b4889b6b1d4ce7ae320a02dedaeff1780ad77d415ea0d744b476155c6377ddc",
+  "musetalk/models/whisper/config.json": "ffdccec4f3211f4c63310f2b7098f309fe70f3952cedc5e4d11e43f5b2379b98",
+  "musetalk/models/whisper/preprocessor_config.json": "9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666",
+  "musetalk/models/whisper/pytorch_model.bin": "9607f98a2b22d9e229ae43c52ecea79dcede9e0c5cfae67e8da6eda86d8aac1d",
+  "soulx/models/wav2vec2-base-960h/config.json": "d3ec255c063d9f95057b553b19c20135b259875834a4fe9deb218a6be25b4cf3",
+  "soulx/models/wav2vec2-base-960h/model.safetensors": "8aa76ab2243c81747a1f832954586bc566090c83a0ac167df6f31f0fa917d74a",
+  "soulx/models/wav2vec2-base-960h/preprocessor_config.json": "b225d617c025463b9e157e06afea8b90dc7078fc70b013c533328423e0486b4a",
+  "soulx/models/SoulX-FlashHead-1_3B/Model_Lite/config.json": "2ac56ba975a80da49f8ef1b27bfe740be473a1b250fced52f8f1df9ac101bc2c",
+  "soulx/models/SoulX-FlashHead-1_3B/Model_Lite/diffusion_pytorch_model.safetensors": "aaf1cde6e80ca23f740aae236c47954249f65b151db133cc0f77d3a138ccdf6e",
+  "soulx/models/SoulX-FlashHead-1_3B/VAE_LTX/config.json": "e8f12ad5305b1508f6e456797d48ab8e9fdd091c686ccf814a293ee96ce89dbb",
+  "soulx/models/SoulX-FlashHead-1_3B/VAE_LTX/diffusion_pytorch_model.safetensors": "265ca87cb5dff5e37f924286e957324e282fe7710a952a7dafc0df43883e2010"
+}

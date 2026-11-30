@@ -1,0 +1,30 @@
+# Use the private Reel Studio
+
+Open the loopback URL printed by the Studio launcher. Each job has its own local link. Copy that URL to reopen the cut after restarting the app. The same browser also remembers the last job and enrolled profile.
+
+1. Enter the creative brief and choose **Draft script**. Edit the spoken text, then select **Approve script** to lock it. Select **Edit script** to revise an approved cut, then approve the revision.
+2. Upload a portrait or a continuous presenter MP4 with at least 15 seconds of motion. Supply visual and voice material authorized for the production. To use recorded narration, upload a PCM WAV of the approved words, up to 15 seconds.
+3. To synthesize the narration, expand **Voice enrollment and speech preview**. Upload or record a clear 3–30 second reference, listen to it, confirm speaker permission and choose **Enroll voice**. The profile ID fills in automatically. You can preview separate text and download the synthesized WAV here. **Render Reel** uses the approved script. An uploaded narration takes precedence. To switch back, choose **Use enrolled voice instead**.
+4. Choose **Render Reel** and leave the job open or return to its local link. When rendering finishes, play the private preview and download the MP4. After an interrupted worker, use **Retry render** to reuse completed checkpoints.
+5. Review each caption’s start, end and text. **Save captions and re-export** creates a revised preview with the same rendered picture and narration. Times are in seconds from the start of the cut. Cues must run in order without overlapping. Remove all cues for a caption-free export.
+6. After viewing the finished cut, choose **Approve this cut for handoff** to record approval for that specific preview file. A revised export needs its own review.
+
+**New Reel** starts another brief. Publishing is a separate decision.
+
+## Provider delivery
+
+When a provider CLI account is connected and this exact cut has handoff approval, **Provider delivery** appears. Choose a connected account's destination, set the title and caption, and check visibility. YouTube starts private. Instagram uses public visibility.
+
+1. Choose **Prepare provider preview**. Play that snapshot and inspect its account, title, caption, visibility and SHA-256.
+2. Choose **Approve provider preview** for the reviewed snapshot. Changing the inputs requires preparing a new snapshot.
+3. Use the separate upload or publish button only when you intend to submit to that account. **Check provider status** retrieves the saved receipt. A pending submission can be resumed using its existing preview ID. An unknown outcome should be checked at the provider before making further delivery decisions.
+
+## Live browser check
+
+With the server running, use Python with Playwright and an installed Chromium browser channel. The command creates a private job and profile. The browser routes the supplied WAV into a simulated microphone for the recording check, then tests file upload separately. Supply permitted reference speech, a matching narration and a portrait or donor. The optional render flag runs the avatar renderer, verifies the edited caption survives a browser reload and approves the test export for handoff.
+
+```sh
+python studio/check_browser.py http://127.0.0.1:PORT --channel msedge --reference REFERENCE.wav --narration NARRATION.wav --visual PORTRAIT.png --script "Words in the narration." --render
+```
+
+Run `python studio/check_delivery_ui.py --channel msedge` for the offline destination UI test. Its browser intercepts every request and simulates the provider ledger.

@@ -2,6 +2,10 @@
 
 Prepare a private 15-second vertical Reel from a local visual and a finished narration. The command produces a reviewable MP4 without connecting to a social account. This first contribution covers the last step before a collaborator reviews a cut.
 
+## Production studio
+
+For script review, local voice enrollment, audio-driven avatar rendering, editable captions and a private preview, see the [studio setup and API](STUDIO.md).
+
 ## Make a cut
 
 Install Python 3.10 or newer and FFmpeg 4.4 or newer with ffprobe, libx264 and AAC. Both executables must be on PATH. From the checkout, run:
