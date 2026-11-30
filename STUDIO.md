@@ -21,7 +21,7 @@ bash start-studio.sh
 
 Open [the studio](http://127.0.0.1:8767/). Set `STUDIO_PORT` to another unused port if necessary. To keep GPU dependencies on a separate disk, set the same absolute `STUDIO_AVATAR_HOME` during avatar installation and startup. Model downloads happen during setup. The studio reads the installed models locally at inference time. The installers pin the primary package versions, source revisions and model weights. System packages and transitive Python dependencies follow the compatible platform resolver.
 
-`GET /health` reports whether voice inference initializes and which avatar installations contain their required files. Actual GPU compatibility is verified by rendering. [Voice setup and permissions](VOICE.md) · [Browser workflow](studio/USAGE.md)
+`GET /health` reports whether voice inference initializes and which avatar installations contain their required files. Actual GPU compatibility is verified by rendering. [Voice setup and permissions](VOICE.md) · [Avatar setup and model terms](AVATAR.md) · [Browser workflow](studio/USAGE.md)
 
 ## Review a cut
 
@@ -44,6 +44,7 @@ All routes are loopback-only. Send JSON for control actions and raw bytes for up
 | POST /jobs/ID/approve | Approve the displayed script. |
 | PUT /jobs/ID/visual | Raw image/png, image/jpeg or video/mp4. |
 | PUT /jobs/ID/narration | Raw audio/wav. |
+| DELETE /jobs/ID/narration | Switch from an uploaded recording to enrolled voice synthesis. |
 | POST /jobs/ID/render | Empty JSON object for recorded narration or retry. Supply profile_id for synthesized speech. |
 | GET /jobs/ID | Read persisted state. |
 | PUT /jobs/ID/captions | Object with captions, each containing start, end in seconds, and text. Submit render again. |
@@ -61,3 +62,7 @@ python3 -m studio.smoke PORTRAIT.png --narration RECORDED.wav --script "Exact re
 ```
 
 Use a new output directory for each smoke run. Substitute a 15-second donor MP4 for the portrait to exercise the moving-video path. To exercise the complete cloned-speech route, replace `--narration` with `--profile PROFILE_ID`. The smoke test downloads two real movies, changes a caption timing, checks both digests and confirms the second export reused all generation checkpoints. The normal CI suite uses generated media fixtures without GPU downloads. Human judgments of speaker likeness, lip closures and naturalness require separate evaluation.
+
+## Optional distribution integration
+
+With the companion publishing package installed, connect accounts locally as described in its documentation. The Studio uses the same publishing state directory as the CLI. To override it, set an absolute `STUDIO_PUBLISHING_HOME` and pass the same directory to the publishing CLI. After you approve a local cut, preview the destination-specific snapshot, review its account, visibility, text and media, approve that revision, then submit explicitly. The UI can resume a pending upload using its saved ID. If the provider cannot confirm a result, inspect the remote account before making another attempt.

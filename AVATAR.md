@@ -30,7 +30,7 @@ STUDIO_AVATAR_RESULTS=/absolute/path/to/results python3 -m unittest -v test_avat
 
 | Component | Use and published license |
 |---|---|
-| [SoulX FlashHead](https://github.com/Soul-AILab/SoulX-FlashHead/tree/9bc03de06bb0de82cd6bc477804512ae06144bf2) and [FlashHead-1_3B weights](https://huggingface.co/Soul-AILab/SoulX-FlashHead-1_3B/tree/59119b6c681230c3eeee157e224ae1941746711e) | Apache-2.0. Only the Lite and LTX VAE components are used. |
+| [SoulX FlashHead](https://github.com/Soul-AILab/SoulX-FlashHead/tree/9bc03de06bb0de82cd6bc477804512ae06144bf2) and [FlashHead-1_3B weights](https://huggingface.co/Soul-AILab/SoulX-FlashHead-1_3B/tree/59119b6c681230c3eeee157e224ae1941746711e) | Apache-2.0 for SoulX code and model. The Lite pipeline also uses the LTX-0.9 VAE, subject to Open-RAIL-M. The publisher clarified this component license after the pinned revision. [Current model license breakdown](https://huggingface.co/Soul-AILab/SoulX-FlashHead-1_3B#license) |
 | [Wav2Vec2](https://huggingface.co/facebook/wav2vec2-base-960h/tree/22aad52d435eb6dbaf354bdad9b0da84ce7d6156) | Audio features for SoulX, Apache-2.0. |
 | [MuseTalk](https://github.com/TMElyralab/MuseTalk/tree/0a89dec45a0192b824e3cf4daf96c239440c5ed8) and [MuseTalk 1.5 weights](https://huggingface.co/TMElyralab/MuseTalk/tree/2bcb936e2fddb4d86db4c62fd45b387d0c061571) | MIT, audio-conditioned face inpainting. |
 | [Stable Diffusion VAE](https://huggingface.co/stabilityai/sd-vae-ft-mse/tree/31f26fdeee1355a5c34592e401dd41e45d25a493) | MuseTalk VAE, MIT as listed on its model card. |

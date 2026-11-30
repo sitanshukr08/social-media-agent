@@ -83,14 +83,18 @@ def run(options):
             page.reload()
             expect(page.locator("#preview")).to_be_visible()
             expect(page.locator("#cueRows .cue")).not_to_have_count(0)
+            previous_preview = page.locator("#mp4Link").get_attribute("href")
             page.locator("#cueRows .cue").first.locator('input[type="text"]').fill("Private test caption.")
             with page.expect_response(lambda r: r.url.endswith("/render") and r.request.method == "POST") as started:
                 page.locator("#export").click()
             assert started.value.ok
-            expect(page.locator("#captionPanel")).to_be_visible(timeout=120000)
+            page.wait_for_function("""before => {
+                const link = document.querySelector("#mp4Link");
+                return !link.hidden && link.getAttribute("href") !== before;
+            }""", arg=previous_preview, timeout=120000)
             expect(page.locator("#state")).to_have_text("ready", timeout=120000)
             page.reload()
-            expect(page.locator("#cueRows .cue").first.locator('input[type="text"]')).to_have_value("Private test caption.")
+            expect(page.locator("#cueRows .cue").first.locator('input[type="text"]')).to_have_value("Private test caption.", timeout=120000)
             page.locator("#handoff").click()
             expect(page.locator("#releaseMessage")).to_contain_text("approved for handoff")
         assert not errors, errors

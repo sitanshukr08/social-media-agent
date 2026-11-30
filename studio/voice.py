@@ -32,7 +32,7 @@ class Engine:
         from kokoro import KModel, KPipeline
         from openvoice.mel_processing import spectrogram_torch
         from openvoice.models import SynthesizerTrn
-        import en_core_web_sm  # Misaki uses this packaged English model at runtime.
+        import en_core_web_sm  # noqa: F401 - verify the installed offline language data
 
         self.np, self.torch = np, torch
         self.resample = resample_poly
@@ -82,7 +82,7 @@ class Engine:
 def _engine():
     try:
         return Engine()
-    except (FileNotFoundError, ImportError, OSError) as exc:
+    except (OSError, ImportError, RuntimeError, ValueError) as exc:
         raise HTTPException(503, "Voice models unavailable. Run bash install-voice.sh.") from exc
 
 

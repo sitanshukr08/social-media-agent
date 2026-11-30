@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -65,7 +66,16 @@ def main():
         start = time.monotonic()
         http("POST", path + "/render", payload)
         while time.monotonic() - start < 1800:
-            state = json.loads(http("GET", path))
+            try:
+                state = json.loads(http("GET", path))
+            except HTTPError as exc:
+                if exc.code < 500:
+                    raise
+                time.sleep(2)
+                continue
+            except (ConnectionError, URLError):
+                time.sleep(2)
+                continue
             if state["status"] == "ready":
                 return state, time.monotonic() - start
             if state["status"] == "failed":
