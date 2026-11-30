@@ -194,6 +194,9 @@ def main():
         job.update(status="failed", error=detail[:1500] or type(exc).__name__)
         jobs.save(folder, job)
         sys.exit(1)
+    finally:
+        # ML library shutdown can outlast export. Release the job as soon as its state is durable.
+        os.close(int(sys.argv[2]))
 
 
 if __name__ == "__main__":

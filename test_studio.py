@@ -4,7 +4,9 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -34,6 +36,33 @@ class ProductionJobTests(unittest.TestCase):
         self.assertEqual(jobs.read(folder)["status"], "failed")
         with self.assertRaises(FileNotFoundError):
             jobs.directory("../other")
+
+    def test_completed_worker_releases_lock_before_library_shutdown(self):
+        job = jobs.create("Test the completed state.")
+        folder = jobs.directory(job["id"])
+        # Simulate a slow interpreter finalizer after the worker has saved its state.
+        code = (
+            "import atexit,sys,time; from studio import jobs,worker; "
+            "atexit.register(time.sleep,2); "
+            "atexit.register(lambda: (jobs.directory(sys.argv[1])/'done').touch()); "
+            "worker.produce=lambda folder: None; worker.main()"
+        )
+        with jobs.locked(folder) as lock:
+            process = subprocess.Popen(
+                [sys.executable, "-c", code, job["id"], str(lock.fileno())],
+                pass_fds=(lock.fileno(),),
+            )
+        try:
+            for _ in range(100):
+                if (folder / "done").exists():
+                    break
+                time.sleep(0.02)
+            self.assertTrue((folder / "done").exists())
+            self.assertIsNone(process.poll())
+            with jobs.locked(folder):
+                pass
+        finally:
+            self.assertEqual(process.wait(timeout=5), 0)
 
     def test_bad_caption_intervals(self):
         for time in [float("nan"), -1, 16, 0]:

@@ -203,7 +203,13 @@ def start(folder, profile):
         with (folder / "worker.log").open("ab") as log:
             try:
                 worker = subprocess.Popen(
-                    [sys.executable, "-m", "studio.worker", folder.name],
+                    [
+                        sys.executable,
+                        "-m",
+                        "studio.worker",
+                        folder.name,
+                        str(lock.fileno()),
+                    ],
                     cwd=Path(__file__).resolve().parents[1],
                     stdout=log,
                     stderr=log,
