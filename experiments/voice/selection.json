@@ -1,0 +1,11 @@
+{
+  "challenger": "pooled",
+  "variants": [
+    "baseline",
+    "pooled"
+  ],
+  "eligible": [],
+  "status": "exploratory challenge only",
+  "utc": "2026-12-01T20:55:25.997580+00:00",
+  "development_scores_sha256": "d1ab12f61982caf79e2c5c1dc09dd95d31b8c75ae9a87aefe987f987edd51e7c"
+}
