@@ -30,3 +30,9 @@ python studio/check_browser.py http://127.0.0.1:PORT --channel msedge --referenc
 ```
 
 Run `python studio/check_delivery_ui.py --channel msedge` for the offline destination UI test. Its browser intercepts every request and simulates the provider ledger.
+
+To verify the library and review download with two recorded scripts, use the episode-only check. It renders the original, edits a caption, duplicates the episode, approves and renders the new script, plays the result, and compares the packaged MP4 with its review receipt. Use a different recording matching each script. The optional artifacts directory keeps the variant MP4 and ZIP on this computer.
+
+```sh
+python studio/check_browser.py http://127.0.0.1:PORT --channel msedge --episode-only --render --visual PORTRAIT.png --narration FIRST.wav --script "First recording's words." --variant-narration SECOND.wav --variant-script "Second recording's words." --artifacts /absolute/private/review
+```
