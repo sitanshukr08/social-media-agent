@@ -1,7 +1,6 @@
 """Render one approved job. Only complete checkpoints are reused on retry."""
 
 import hashlib
-import html
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,7 @@ import traceback
 
 from reel import render as vertical_export
 from . import jobs
+from .subtitles import srt
 
 
 def fingerprint(*parts):
@@ -31,26 +31,11 @@ def propose_cues(script, duration):
     ]
 
 
-def srt_time(t):
-    seconds, ms = divmod(round(t * 1000), 1000)
-    return f"00:00:{seconds:02},{ms:03}"
-
-
 def burn(base, captions, target, temp):
     if not captions:
         shutil.copyfile(base, target)
         return
-    lines = []
-    for i, c in enumerate(captions, 1):
-        # SubRip markup is presentation syntax. Treat the user's caption as plain text.
-        text = (
-            html.escape(" ".join(c["text"].split()))
-            .replace("\\", "＼")
-            .replace("{", "｛")
-            .replace("}", "｝")
-        )
-        lines.append(f"{i}\n{srt_time(c['start'])} --> {srt_time(c['end'])}\n{text}\n")
-    (temp / "captions.srt").write_text("\n".join(lines), encoding="utf-8")
+    (temp / "captions.srt").write_text(srt(captions, for_burn=True), encoding="utf-8")
     subprocess.run(
         [
             "ffmpeg",

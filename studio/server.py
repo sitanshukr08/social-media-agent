@@ -90,12 +90,26 @@ def health():
     }
 
 
+@app.get("/jobs")
+def list_jobs():
+    return {"jobs": jobs.library()}
+
+
+@app.post("/jobs/{key}/duplicate", status_code=201)
+async def duplicate_job(key: str, req: Request):
+    body = await payload(req) if req.headers.get("content-type") else {}
+    return await run_in_threadpool(
+        jobs.duplicate, jobs.directory(key), body.get("title")
+    )
+
+
 @app.post("/jobs", status_code=201)
 async def create(req: Request):
-    brief = (await payload(req)).get("brief")
+    body = await payload(req)
+    brief = body.get("brief")
     if not isinstance(brief, str):
         raise ValueError("Supply a text brief.")
-    return jobs.create(brief)
+    return jobs.create(brief, body.get("title"))
 
 
 @app.get("/jobs/{key}")
@@ -300,6 +314,13 @@ def legacy_video(key: str):
 
 
 destinations.routes(app, payload)
+
+
+@app.get("/jobs/{key}/review-package")
+def review_package(key: str, sha256: str):
+    from .review_package import download
+
+    return download(key, sha256)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,9 @@
 """Optional live browser smoke test. The server and its local model runtime must be running."""
 import argparse
+import hashlib
+import zipfile
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -22,6 +24,81 @@ def check_preview(page):
     page.locator("#preview").evaluate("movie => movie.pause()")
 
 
+def check_library(page, original_url, rendered, artifacts=None):
+    original_id = parse_qs(urlsplit(original_url).query)["job"][0]
+    base = urljoin(original_url, "/jobs/")
+    original = page.request.get(base + original_id).json()
+    if rendered:
+        digest = original["preview_sha256"]
+        expect(page.locator("#packageLink")).to_have_attribute("href", f"/jobs/{original_id}/review-package?sha256={digest}")
+        with page.expect_download(timeout=60000) as pending:
+            page.locator("#packageLink").click()
+        with zipfile.ZipFile(pending.value.path()) as archive:
+            assert sorted(archive.namelist()) == ["REVIEW.txt", "captions.srt", "preview.mp4"]
+            assert hashlib.sha256(archive.read("preview.mp4")).hexdigest() == digest
+            assert "Private test caption." in archive.read("captions.srt").decode("utf-8")
+            assert digest in archive.read("REVIEW.txt").decode("utf-8")
+            assert archive.testzip() is None
+    page.locator("#library summary").click()
+    page.locator("#refreshLibrary").click()
+    source = page.locator(f'#episodeRows [data-job="{original_id}"]')
+    expect(source.locator("strong")).to_have_text("Browser test episode")
+    expect(source.locator("p")).to_have_text(original["brief"])
+    expect(source.locator("small")).to_contain_text("Script approved")
+    if rendered:
+        expect(source.locator("small")).to_contain_text("Reviewed")
+    page.once("dialog", lambda prompt: prompt.accept("Browser test variant"))
+    source.get_by_role("button", name="Duplicate as draft").click()
+    expect(page.locator("#episodeTitle")).to_have_text("Browser test variant")
+    expect(page.locator("#state")).to_have_text("draft")
+    expect(page.locator("#packageLink")).to_be_hidden()
+    assert page.locator("#preview").get_attribute("src") is None
+    variant_id = parse_qs(urlsplit(page.url).query)["job"][0]
+    assert variant_id != original_id
+    page.get_by_label("Spoken script").fill("The lantern is ready. Let us record the scene again.")
+    page.get_by_role("button", name="Save draft").click()
+    expect(page.locator("#jobMessage")).to_have_text("Draft saved.")
+    variant = page.request.get(base + variant_id).json()
+    assert variant["script"] != original["script"] and not variant["approved"]
+    page.reload()
+    expect(page.locator("#episodeTitle")).to_have_text("Browser test variant")
+    if rendered:
+        page.get_by_role("button", name="Approve script").click()
+        expect(page.locator("#state")).to_have_text("approved")
+        page.get_by_role("button", name="Render Reel", exact=True).click()
+        check_preview(page)
+        page.locator("#handoff").click()
+        expect(page.locator("#releaseMessage")).to_contain_text("approved for handoff")
+        with page.expect_download(timeout=60000) as downloaded:
+            page.locator("#packageLink").click()
+        download = downloaded.value
+        state = page.request.get(base + variant_id).json()
+        with zipfile.ZipFile(download.path()) as archive:
+            assert sorted(archive.namelist()) == ["REVIEW.txt", "captions.srt", "preview.mp4"]
+            video = archive.read("preview.mp4")
+            assert hashlib.sha256(video).hexdigest() == state["release"]["sha256"] == state["preview_sha256"]
+            assert state["preview_sha256"] != original["preview_sha256"]
+            assert archive.testzip() is None
+        if artifacts:
+            artifacts.mkdir(parents=True, exist_ok=True)
+            zip_path = artifacts / f"variant-{variant_id}.zip"
+            movie_path = artifacts / f"variant-{variant_id}.mp4"
+            download.save_as(zip_path)
+            movie_path.write_bytes(video)
+            print("Verified variant artifacts:", zip_path, movie_path, flush=True)
+    page.locator("#library summary").click()
+    expect(page.locator(f'#episodeRows [data-job="{variant_id}"] strong')).to_have_text("Browser test variant")
+    source.get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("#episodeTitle")).to_have_text("Browser test episode")
+    expect(page.get_by_label("Spoken script")).to_have_value(original["script"])
+    reopened = page.request.get(base + original_id).json()
+    for field in ["script", "status", "approved", "captions", "release", "preview_sha256", "visual", "narration"]:
+        assert original.get(field) == reopened.get(field), field
+    if rendered:
+        check_preview(page)
+    print("Library reopened original after variant edit:", variant_id, flush=True)
+
+
 def run(options):
     origin = urlsplit(options.url)
     if origin.hostname not in {"127.0.0.1", "localhost", "::1"} or origin.scheme != "http":
@@ -36,6 +113,7 @@ def run(options):
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(options.url)
+        page.get_by_label("Episode title (optional)").fill("Browser test episode")
         page.get_by_label("Creative brief").fill("A short private audio study.")
         page.get_by_role("button", name="Draft script").click()
         expect(page.get_by_label("Spoken script")).to_have_value("A short private audio study.")
@@ -80,6 +158,7 @@ def run(options):
         if options.render:
             page.get_by_role("button", name="Render Reel", exact=True).click()
             check_preview(page)
+            expect(page.locator("#packageLink")).to_be_visible()
             page.reload()
             expect(page.locator("#preview")).to_be_visible()
             expect(page.locator("#cueRows .cue")).not_to_have_count(0)
@@ -97,6 +176,7 @@ def run(options):
             expect(page.locator("#cueRows .cue").first.locator('input[type="text"]')).to_have_value("Private test caption.", timeout=120000)
             page.locator("#handoff").click()
             expect(page.locator("#releaseMessage")).to_contain_text("approved for handoff")
+        check_library(page, job_url, options.render, options.artifacts)
         assert not errors, errors
         print("Browser passed. Reopen:", job_url)
         browser.close()
@@ -110,4 +190,5 @@ if __name__ == "__main__":
     parser.add_argument("--script", required=True, help="Text spoken in the supplied authorized recordings")
     parser.add_argument("--channel", default="msedge", help="Installed Playwright Chromium browser channel")
     parser.add_argument("--render", action="store_true", help="Exercise real model rendering and caption re-export")
+    parser.add_argument("--artifacts", type=Path, help="Save the rendered variant review ZIP and its verified MP4 here")
     run(parser.parse_args())

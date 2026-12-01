@@ -222,6 +222,27 @@
           border-radius: 6px;
         }
       }
+      #episodeRows {
+        list-style: none;
+        padding: 0;
+        margin: 12px 0 0;
+      }
+      .episode {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 12px 0;
+        border-top: 1px solid var(--line);
+      }
+      .episode strong {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      .episode .actions {
+        margin: 0;
+      }
     </style>
   </head>
   <body>
@@ -232,8 +253,18 @@
       </div>
     </header>
     <main>
+      <details class="section" id="library">
+        <summary>Episode library</summary>
+        <div class="actions">
+          <button id="refreshLibrary">Refresh library</button>
+        </div>
+        <p class="message" id="libraryMessage" role="status"></p>
+        <ul id="episodeRows" aria-label="Saved episodes"></ul>
+      </details>
       <section class="section" id="draftPanel">
         <h2>New Reel</h2>
+        <label for="newTitle">Episode title (optional)</label>
+        <input type="text" id="newTitle" maxlength="80" />
         <label for="brief">Creative brief</label
         ><textarea
           id="brief"
@@ -248,7 +279,7 @@
       </section>
       <section class="section" id="jobPanel" hidden>
         <div class="heading">
-          <h2>Reel script</h2>
+          <h2 id="episodeTitle">Reel script</h2>
           <span id="state" class="tag"></span>
         </div>
         <p id="jobBrief" class="hint"></p>
@@ -338,7 +369,10 @@
         <div class="actions">
           <a class="download" id="mp4Link" download="private-reel.mp4" hidden
             >Download MP4</a
-          ><button id="handoff" hidden>Approve this cut for handoff</button>
+          ><a class="download" id="packageLink" download hidden
+            >Download review package</a
+          >
+          <button id="handoff" hidden>Approve this cut for handoff</button>
         </div>
         <p id="releaseMessage" role="status" class="message"></p>
         <p id="connectHint" hidden class="hint">
@@ -444,6 +478,103 @@
         else url.searchParams.delete("job");
         history.replaceState(null, "", url);
       }
+      let libraryVersion = 0;
+      async function loadLibrary() {
+        if (!$("library").open) return;
+        const version = ++libraryVersion;
+        try {
+          const { jobs } = await request("/jobs");
+          if (version !== libraryVersion) return;
+          const rows = jobs.map((episode) => {
+            const row = document.createElement("li");
+            row.className = "episode";
+            row.dataset.job = episode.id;
+            const info = document.createElement("div");
+            const title = document.createElement("strong");
+            title.textContent = episode.title || episode.brief;
+            const detail = document.createElement("small");
+            const updated = new Date(episode.updated_at);
+            detail.textContent = [
+              episode.status,
+              episode.approved ? "Script approved" : "",
+              episode.reviewed ? "Reviewed" : episode.status === "ready" ? "Awaiting review" : "",
+              Number.isNaN(updated.getTime()) ? "" : updated.toLocaleString(),
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            info.append(title);
+            if (episode.brief && episode.brief !== title.textContent) {
+              const snippet = document.createElement("p");
+              snippet.textContent = episode.brief.length > 140 ? episode.brief.slice(0,137) + "…" : episode.brief;
+              info.append(snippet);
+            }
+            info.append(detail);
+            const actions = document.createElement("div");
+            actions.className = "actions";
+            for (const [label, duplicate] of [
+              ["Open", false],
+              ["Duplicate as draft", true],
+            ]) {
+              const button = document.createElement("button");
+              button.textContent = label;
+              button.disabled = duplicate && episode.status === "rendering";
+              button.onclick = async () => {
+                if (working || pendingProvider) return;
+                if (
+                  job &&
+                  !$("script").readOnly &&
+                  $("script").value.trim() !== job.script &&
+                  !confirm("Leave this script without saving the edits?")
+                )
+                  return;
+                const variantTitle = duplicate
+                  ? prompt("Variant title (optional)", "")
+                  : "";
+                if (variantTitle === null) return;
+                if (variantTitle.trim().length > 80) {
+                  message(
+                    "libraryMessage",
+                    "Use up to 80 characters for the variant title.",
+                    true,
+                  );
+                  return;
+                }
+                working = true;
+                button.disabled = true;
+                try {
+                  const base = "/jobs/" + encodeURIComponent(episode.id);
+                  const selected = duplicate
+                    ? await request(base + "/duplicate", "POST", {
+                        title: variantTitle.trim(),
+                      })
+                    : await request(base);
+                  setJob(selected);
+                  $("library").open = false;
+                  $("episodeTitle").scrollIntoView({ block: "nearest" });
+                  if (duplicate)
+                    message("jobMessage", "Editable draft created.");
+                } catch (error) {
+                  message("libraryMessage", error.message, true);
+                } finally {
+                  working = false;
+                  button.disabled = false;
+                  renderState();
+                }
+              };
+              actions.append(button);
+            }
+            row.append(info, actions);
+            return row;
+          });
+          $("episodeRows").replaceChildren(...rows);
+          message("libraryMessage", rows.length ? "" : "No episodes yet.");
+        } catch (error) {
+          if (version === libraryVersion)
+            message("libraryMessage", error.message, true);
+        }
+      }
+      $("library").ontoggle = loadLibrary;
+      $("refreshLibrary").onclick = loadLibrary;
       function renderState(reset = false) {
         if (!job || startingDraft) return;
         const active = job.status === "rendering",
@@ -455,7 +586,10 @@
         hide("mediaPanel", !approved);
         hide("previewPanel", !approved);
         $("state").textContent = job.status;
+        const episodeTitle = job.title || job.brief?.trim().split(/\r?\n/)[0].slice(0, 80) || "Reel script";
+        $("episodeTitle").textContent = episodeTitle;
         $("jobBrief").textContent = job.brief || "";
+        hide("jobBrief", job.brief === episodeTitle);
         if (reset) {
           $("script").value = job.script || "";
           $("utterance").value = job.script || "";
@@ -511,6 +645,7 @@
         if (ready) message("renderMessage", "Preview ready.");
         hide("preview", !ready);
         hide("mp4Link", !ready);
+        hide("packageLink", !ready);
         hide("captionPanel", !ready);
         hide("handoff", !ready);
         const released =
@@ -526,12 +661,18 @@
         if (ready && lastPreview !== job.preview_sha256) {
           const url = route("/preview") + "?sha256=" + job.preview_sha256;
           $("preview").src = $("mp4Link").href = url;
+          $("packageLink").href =
+            route("/review-package") +
+            "?sha256=" +
+            encodeURIComponent(job.preview_sha256);
           lastPreview = job.preview_sha256;
           showCaptions();
         }
-        if (!ready && lastPreview) {
+        if (!ready && $("preview").hasAttribute("src")) {
           $("preview").removeAttribute("src");
           $("preview").load();
+          $("mp4Link").removeAttribute("href");
+          $("packageLink").removeAttribute("href");
           lastPreview = "";
         }
       }
@@ -540,6 +681,7 @@
         const state = await request(route());
         if (job?.id !== id) return;
         job = state;
+        loadLibrary();
         startingDraft = false;
         renderState(reset);
         clearTimeout(poll);
@@ -578,7 +720,10 @@
       function setJob(state) {
         clearTimeout(poll);
         job = state;
+        startingDraft = false;
+        loadLibrary();
         editing = false;
+        $("preview").pause();
         lastPreview = "";
         localStorage.setItem(key, job.id);
         currentLink();
@@ -597,7 +742,12 @@
         action("draftMessage", "create", async () => {
           const brief = $("brief").value.trim();
           if (!brief) throw Error("Enter a creative brief.");
-          setJob(await request("/jobs", "POST", { brief }));
+          setJob(
+            await request("/jobs", "POST", {
+              brief,
+              title: $("newTitle").value.trim(),
+            }),
+          );
           $("script").focus();
         });
       $("newJob").onclick = () => {
@@ -609,7 +759,7 @@
         hide("previewPanel", true);
         hide("draftPanel", false);
         hide("back", false);
-        $("brief").value = "";
+        $("brief").value = $("newTitle").value = "";
         $("brief").focus();
       };
       $("back").onclick = () => {

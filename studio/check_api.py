@@ -27,6 +27,68 @@ class ApiTests(unittest.TestCase):
         self.key = response.json()["id"]
         self.url = "/jobs/" + self.key
 
+    def test_legacy_episode_and_independent_variant(self):
+        folder = jobs.directory(self.key)
+        source = jobs.read(folder)
+        source.pop("title")
+        visual = "a" * 64 + ".png"
+        (folder / visual).write_bytes(b"fixture portrait")
+        source.update(
+            status="ready",
+            approved=True,
+            visual=visual,
+            visual_type="portrait",
+            has_narration=True,
+            narration="private.wav",
+            profile_id="private",
+            captions=[{"start": 0, "end": 1, "text": "source captions"}],
+            checkpoints={"voice": "private"},
+            preview_sha256="revision",
+            release={"sha256": "revision"},
+            provider_id="original-delivery",
+        )
+        jobs.save(folder, source)
+        listing = self.client.get("/jobs").json()["jobs"]
+        self.assertEqual(len(listing), 1)
+        self.assertTrue(listing[0]["reviewed"])
+        self.assertEqual(listing[0]["title"], source["brief"])
+        self.assertNotIn("private", str(listing))
+        response = self.client.post(
+            self.url + "/duplicate", json={"title": "Episode two"}
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        draft = response.json()
+        self.assertNotEqual(draft["id"], self.key)
+        self.assertEqual(
+            (draft["title"], draft["script"]), ("Episode two", source["script"])
+        )
+        self.assertEqual(draft["status"], "draft")
+        for field in (
+            "approved",
+            "narration",
+            "has_narration",
+            "profile_id",
+            "captions",
+            "checkpoints",
+        ):
+            self.assertFalse(draft[field], field)
+        for field in ("release", "preview_sha256", "provider_id"):
+            self.assertNotIn(field, draft)
+        variant = jobs.directory(draft["id"])
+        self.assertEqual((variant / visual).read_bytes(), b"fixture portrait")
+        self.client.put(
+            "/jobs/" + draft["id"] + "/script", json={"script": "Another episode."}
+        ).raise_for_status()
+        self.assertEqual(jobs.read(folder), source)
+        self.assertEqual(self.client.get("/jobs").json()["jobs"][0]["id"], draft["id"])
+        self.assertEqual(
+            self.client.post(self.url + "/duplicate", json={"title": 1}).status_code,
+            422,
+        )
+        (folder / visual).unlink()
+        self.assertEqual(self.client.post(self.url + "/duplicate").status_code, 404)
+        self.assertEqual(len(jobs.library()), 2)
+
     def test_validation_and_isolation(self):
         self.assertEqual(
             self.client.post("/profiles", content=b"not authorized").status_code, 403

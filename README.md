@@ -4,7 +4,7 @@ Prepare a private 15-second vertical Reel from a local visual and a finished nar
 
 ## Production studio
 
-For script review, local voice enrollment, audio-driven avatar rendering, editable captions and a private preview, see the [studio setup and API](STUDIO.md).
+The local studio keeps an episode library. Reopen a cut, duplicate it as a draft, review the script, render with recorded or synthesized narration, and download the finished MP4 with subtitles and a review note. See the [studio setup and API](STUDIO.md).
 
 ## Make a cut
 
