@@ -9,7 +9,9 @@ Open the loopback URL printed by the Studio launcher. Each job has its own local
 5. Review each caption’s start, end and text. **Save captions and re-export** creates a revised preview with the same rendered picture and narration. Times are in seconds from the start of the cut. Cues must run in order without overlapping. Remove all cues for a caption-free export.
 6. After viewing the finished cut, choose **Approve this cut for handoff** to record approval for that specific preview file. A revised export needs its own review.
 
-**New Reel** starts another brief. Publishing is a separate decision.
+Use **Episode library** on any visit to reopen a saved cut. **Duplicate as draft** makes another episode with a copy of the visual, the brief and the current script. Give the variant a distinctive title, edit the words, then approve them and choose its narration. The source episode keeps its original video and review receipt.
+
+For an off-workstation review, download the review package from the ready cut. Unzip it and play `preview.mp4`. The MP4 already shows the rendered captions. `captions.srt` supplies their editable timings, and `REVIEW.txt` identifies the exact video revision and its local review status at download. Download again after approving or revising a cut to update the package. Keep private media with its intended reviewers.
 
 ## Provider delivery
 
@@ -28,3 +30,9 @@ python studio/check_browser.py http://127.0.0.1:PORT --channel msedge --referenc
 ```
 
 Run `python studio/check_delivery_ui.py --channel msedge` for the offline destination UI test. Its browser intercepts every request and simulates the provider ledger.
+
+To verify the library and review download with two recorded scripts, use the episode-only check. It renders the original, edits a caption, duplicates the episode, approves and renders the new script, plays the result, and compares the packaged MP4 with its review receipt. Use a different recording matching each script. The optional artifacts directory keeps the variant MP4 and ZIP on this computer.
+
+```sh
+python studio/check_browser.py http://127.0.0.1:PORT --channel msedge --episode-only --render --visual PORTRAIT.png --narration FIRST.wav --script "First recording's words." --variant-narration SECOND.wav --variant-script "Second recording's words." --artifacts /absolute/private/review
+```

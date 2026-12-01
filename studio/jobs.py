@@ -3,12 +3,15 @@
 from contextlib import contextmanager
 import fcntl
 import hashlib
+from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import uuid
 import wave
@@ -66,7 +69,7 @@ def status(folder):
     return job
 
 
-def create(brief):
+def new_draft(brief, title=None):
     words = brief.split()
     if not words or len(brief) > 4000:
         raise ValueError("Enter a brief of 1–4000 characters.")
@@ -78,10 +81,9 @@ def create(brief):
             break
         script.append(sentence.strip())
     draft = " ".join(script) or " ".join(words[:32]).rstrip(",;:") + "."
-    folder = home() / "jobs" / uuid.uuid4().hex
-    folder.mkdir(mode=0o700, parents=True)
     job = dict(
-        id=folder.name,
+        id=uuid.uuid4().hex,
+        title=episode_title(brief, title),
         brief=brief,
         script=draft[:500],
         approved=False,
@@ -96,8 +98,75 @@ def create(brief):
         error=None,
         checkpoints={},
     )
+    return job
+
+
+def episode_title(brief, title=None):
+    if title is None or title == "":
+        return brief.strip().splitlines()[0][:80]
+    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 80:
+        raise ValueError("Use an episode title of 1–80 characters.")
+    return " ".join(title.split())
+
+
+def create(brief, title=None):
+    job = new_draft(brief, title)
+    folder = home() / "jobs" / job["id"]
+    folder.mkdir(mode=0o700, parents=True)
     save(folder, job)
     return job
+
+
+def library():
+    root = home() / "jobs"
+    rows = []
+    for folder in root.glob("*"):
+        record = folder / "job.json"
+        if not re.fullmatch(r"[0-9a-f]{32}", folder.name) or not record.is_file():
+            continue
+        job = status(folder)
+        digest = job.get("preview_sha256")
+        rows.append(
+            dict(
+                id=folder.name,
+                title=job.get("title") or episode_title(job["brief"]),
+                brief=job["brief"],
+                status=job["status"],
+                approved=job["approved"],
+                reviewed=bool(
+                    job["status"] == "ready"
+                    and digest
+                    and job.get("release", {}).get("sha256") == digest
+                ),
+                updated_at=datetime.fromtimestamp(
+                    record.stat().st_mtime, timezone.utc
+                ).isoformat(),
+            )
+        )
+    return sorted(rows, key=lambda row: (row["updated_at"], row["id"]), reverse=True)
+
+
+def duplicate(folder, title=None):
+    with locked(folder):
+        source = read(folder)
+        parent_title = source.get("title") or episode_title(source["brief"])
+        variant_title = (
+            parent_title[:70] + " · Variant" if title in (None, "") else title
+        )
+        draft = new_draft(source["brief"], variant_title)
+        draft["script"] = source["script"]
+        with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+            staged = Path(tmp) / draft["id"]
+            staged.mkdir(mode=0o700)
+            visual = source["visual"]
+            if visual:
+                if not re.fullmatch(r"[0-9a-f]{64}\.(png|jpe?g|mp4)", visual):
+                    raise ValueError("The source visual has an unrecognized filename.")
+                shutil.copyfile(folder / visual, staged / visual)
+                draft.update(visual=visual, visual_type=source["visual_type"])
+            save(staged, draft)
+            staged.rename(folder.parent / draft["id"])
+        return draft
 
 
 def invalidate(folder, job):

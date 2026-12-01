@@ -25,7 +25,7 @@ Open [the studio](http://127.0.0.1:8767/). Set `STUDIO_PORT` to another unused p
 
 ## Review a cut
 
-1. Enter a factual brief. The offline draft uses opening sentences that fit a 32-word target. Edit those words into the intended narration, then approve the script.
+1. Open an existing episode from the library, duplicate one to make a variant, or enter a title and factual brief for a new episode. The offline draft uses opening sentences that fit a 32-word target. Edit those words into the intended narration, then approve the script.
 2. Add a PNG/JPEG portrait or an MP4 with at least 15 continuous seconds showing one clear face. Select a portrait or donor independent of any performance held out for evaluation. The moving donor supplies the filmed head and body performance. The model resynthesizes the mouth.
 3. Upload a WAV of the approved words, or select a locally enrolled voice profile. Uploaded narration takes priority. The export preserves its timing from time zero and adds silence to 15 seconds. A longer reading requires a shorter cut.
 4. Render, listen and inspect the preview. Captions initially divide the script into short groups timed in proportion to word count over the supplied WAV. These are editable draft timings. Change wording or times and export again. The app reuses the saved speech, animated picture and vertical base.
@@ -39,7 +39,9 @@ All routes are loopback-only. Send JSON for control actions and raw bytes for up
 
 | Method and route | Input or result |
 |---|---|
-| POST /jobs | Object with brief. Returns editable script and job ID. |
+| GET /jobs | Saved episodes, most recently updated first. Includes title, brief, status, script approval and current cut review status. |
+| POST /jobs | Object with brief and optional title (up to 80 characters). Returns editable script and job ID. |
+| POST /jobs/ID/duplicate | Optional JSON object with title. Creates a distinct draft with the brief, current script and a private copy of the visual. Choose narration and approve the new draft. Captions, render checkpoints, cut approval and distribution state start fresh. |
 | PUT /jobs/ID/script | Object with script. Changing the text clears its recorded narration and approval. |
 | POST /jobs/ID/approve | Approve the displayed script. |
 | PUT /jobs/ID/visual | Raw image/png, image/jpeg or video/mp4. |
@@ -49,6 +51,7 @@ All routes are loopback-only. Send JSON for control actions and raw bytes for up
 | GET /jobs/ID | Read persisted state. |
 | PUT /jobs/ID/captions | Object with captions, each containing start, end in seconds, and text. Submit render again. |
 | GET /jobs/ID/preview | Play or download the current MP4. An optional sha256 query pins the revision. |
+| GET /jobs/ID/review-package?sha256=DIGEST | Download the current ready revision and its review materials as a ZIP. Copy the lowercase digest from preview_sha256. |
 | POST /jobs/ID/approve-preview | Object with the displayed sha256. Saves a local review receipt. |
 | GET /destinations | Optional publishing package availability and connected destinations. |
 
@@ -66,3 +69,9 @@ Use a new output directory for each smoke run. Substitute a 15-second donor MP4 
 ## Optional distribution integration
 
 With the companion publishing package installed, connect accounts locally as described in its documentation. The Studio uses the same publishing state directory as the CLI. To override it, set an absolute `STUDIO_PUBLISHING_HOME` and pass the same directory to the publishing CLI. After you approve a local cut, preview the destination-specific snapshot, review its account, visibility, text and media, approve that revision, then submit explicitly. The UI can resume a pending upload using its saved ID. If the provider cannot confirm a result, inspect the remote account before making another attempt.
+
+### Download a review package
+
+A ready preview can be shared for private review before or after handoff approval. The ZIP contains the exact `preview.mp4`, UTF-8 `captions.srt`, and `REVIEW.txt`. Empty captions produce an empty subtitle file. The note identifies how the picture and narration were made, lists the MP4's SHA-256, and records whether that exact cut had handoff approval when the package was requested. Confirm personal credits and source licensing separately with the creator.
+
+The endpoint checks the snapshot bytes against the requested digest. A stale cut, missing snapshot, failed integrity check or busy render returns HTTP 409. Refresh the job before retrying. The archive is generated for the request and discarded after the download ends.
