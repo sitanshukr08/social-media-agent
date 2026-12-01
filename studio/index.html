@@ -1,0 +1,1116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Reel Studio</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #17302c;
+        --muted: #586b63;
+        --green: #1b5b45;
+        --line: #c9d3c9;
+        --paper: #fffef9;
+        --bg: #f3f3e9;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          16px/1.5 "Segoe UI",
+          system-ui,
+          sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        background: var(--ink);
+        color: white;
+      }
+      header > div,
+      main {
+        max-width: 980px;
+        margin: auto;
+        padding: 24px clamp(16px, 4vw, 40px);
+      }
+      header > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2 {
+        font-family: Georgia, serif;
+        font-weight: 500;
+        letter-spacing: -0.035em;
+      }
+      h1 {
+        font-size: clamp(26px, 4vw, 38px);
+      }
+      h2 {
+        font-size: clamp(26px, 4vw, 34px);
+      }
+      h3 {
+        font-size: 18px;
+      }
+      main {
+        padding-bottom: 72px;
+      }
+      .section {
+        padding: clamp(16px, 3vw, 30px);
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        margin-bottom: 16px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin: 10px 0 4px;
+      }
+      .hint,
+      small {
+        color: var(--muted);
+      }
+      .hint {
+        margin: 4px 0 12px;
+      }
+      input:not([type="checkbox"]),
+      select,
+      textarea {
+        width: 100%;
+        font: inherit;
+        border: 1px solid #87998e;
+        background: white;
+        color: var(--ink);
+        padding: 9px 11px;
+        border-radius: 5px;
+      }
+      textarea {
+        resize: vertical;
+        display: block;
+      }
+      textarea:read-only {
+        background: #f0f1eb;
+      }
+      button,
+      a.download {
+        font:
+          600 15px/1.4 "Segoe UI",
+          sans-serif;
+        border-radius: 5px;
+        border: 1px solid #8b9e92;
+        background: white;
+        color: var(--ink);
+        padding: 9px 14px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      button.primary {
+        background: var(--green);
+        color: white;
+        border-color: var(--green);
+      }
+      button:disabled {
+        opacity: 0.56;
+        cursor: default;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      summary:focus-visible,
+      :focus-visible {
+        outline: 3px solid #dd8c34;
+        outline-offset: 2px;
+      }
+      .actions,
+      .heading {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .actions {
+        margin-top: 12px;
+      }
+      .heading {
+        justify-content: space-between;
+      }
+      .tag {
+        padding: 4px 11px;
+        border-radius: 16px;
+        font-weight: 600;
+        font-size: 14px;
+        background: #e2eee1;
+      }
+      .message {
+        color: var(--muted);
+        margin: 8px 0 0;
+      }
+      .message:empty {
+        display: none;
+      }
+      .message.error {
+        color: #9b3029;
+      }
+      audio {
+        width: min(100%, 420px);
+        display: block;
+        margin: 10px 0;
+      }
+      video {
+        width: min(100%, 315px);
+        display: block;
+        margin: 16px 0;
+        background: #172a25;
+        border-radius: 6px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 650;
+      }
+      .subsection {
+        border-top: 1px solid var(--line);
+        padding-top: 16px;
+        margin-top: 16px;
+      }
+      .cue {
+        display: grid;
+        grid-template-columns: 100px 100px 1fr auto;
+        align-items: end;
+        gap: 8px;
+      }
+      .cue button {
+        padding: 10px;
+      }
+      .minor {
+        padding: 2px 0;
+        background: none;
+        border: 0;
+        text-decoration: underline;
+      }
+      a {
+        color: var(--green);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 640px) {
+        .cue {
+          grid-template-columns: 1fr 1fr;
+        }
+        .cue label:nth-child(3) {
+          grid-column: 1/-1;
+        }
+        .cue button {
+          justify-self: start;
+        }
+        .cue + .cue {
+          border-top: 1px solid var(--line);
+          margin-top: 12px;
+        }
+        .section {
+          border-radius: 6px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Reel Studio</h1>
+        <span>Private workspace</span>
+      </div>
+    </header>
+    <main>
+      <section class="section" id="draftPanel">
+        <h2>New Reel</h2>
+        <label for="brief">Creative brief</label
+        ><textarea
+          id="brief"
+          rows="3"
+          placeholder="What should the presenter say in 15 seconds?"
+        ></textarea>
+        <div class="actions">
+          <button class="primary" id="create">Draft script</button
+          ><button id="back" hidden>Return to current Reel</button>
+        </div>
+        <p class="message" id="draftMessage" role="status"></p>
+      </section>
+      <section class="section" id="jobPanel" hidden>
+        <div class="heading">
+          <h2>Reel script</h2>
+          <span id="state" class="tag"></span>
+        </div>
+        <p id="jobBrief" class="hint"></p>
+        <label for="script">Spoken script</label
+        ><textarea id="script" rows="3"></textarea>
+        <div class="actions">
+          <button id="save">Save draft</button
+          ><button id="approve" class="primary">Approve script</button
+          ><button id="edit">Edit script</button
+          ><button id="newJob">New Reel</button>
+        </div>
+        <p class="message" id="jobMessage" role="status"></p>
+      </section>
+      <section class="section" id="mediaPanel" hidden>
+        <h2>Picture and narration</h2>
+        <label for="visual">Portrait or motion video</label>
+        <p class="hint">
+          Choose a PNG or JPEG portrait, or a 15-second MP4 of the presenter.
+        </p>
+        <input
+          id="visual"
+          type="file"
+          accept="image/png,image/jpeg,video/mp4"
+        />
+        <p id="visualInfo" class="message"></p>
+        <label for="narration">Recorded narration (optional)</label>
+        <p class="hint">
+          Choose a PCM WAV of the approved script, up to 15 seconds. Otherwise
+          use an enrolled voice below.
+        </p>
+        <input id="narration" type="file" accept=".wav,audio/wav" />
+        <p id="audioInfo" class="message"></p>
+        <button id="removeNarration" hidden>Use enrolled voice instead</button>
+        <p id="mediaMessage" class="message" role="status"></p>
+      </section>
+      <details class="section" id="voicePanel">
+        <summary>Voice enrollment and speech preview</summary>
+        <label for="ref">Voice reference</label>
+        <p class="hint">
+          Upload or record 3–30 seconds of clear speech from one speaker.
+        </p>
+        <input id="ref" type="file" accept=".wav,audio/wav" />
+        <div class="actions">
+          <button id="record">Record microphone</button>
+        </div>
+        <audio id="refPlayer" controls hidden></audio>
+        <label
+          ><input id="consent" type="checkbox" /> This is my voice, or I have
+          the speaker’s permission to synthesize speech in their voice.</label
+        >
+        <button id="enroll">Enroll voice</button>
+        <p id="enrollMessage" class="message" role="status"></p>
+        <div class="subsection">
+          <label for="profile">Voice profile ID</label
+          ><input
+            id="profile"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Filled in after enrollment"
+          /><label for="utterance">Speech preview text</label
+          ><textarea id="utterance" maxlength="500" rows="2"></textarea>
+          <div class="actions">
+            <button id="synthesize">Generate speech preview</button>
+          </div>
+          <audio id="sample" controls hidden></audio>
+          <a
+            class="download"
+            id="wavLink"
+            download="synthesized-speech.wav"
+            hidden
+            >Download WAV</a
+          >
+          <p id="voiceMessage" class="message" role="status"></p>
+        </div>
+      </details>
+      <section class="section" id="previewPanel" hidden>
+        <div class="heading">
+          <h2>Private preview</h2>
+          <span>15 seconds · 9:16</span>
+        </div>
+        <p id="renderHelp" class="hint"></p>
+        <button class="primary" id="render">Render Reel</button
+        ><button id="refresh">Refresh status</button>
+        <p id="renderMessage" role="status" class="message"></p>
+        <video id="preview" controls playsinline hidden></video>
+        <div class="actions">
+          <a class="download" id="mp4Link" download="private-reel.mp4" hidden
+            >Download MP4</a
+          ><button id="handoff" hidden>Approve this cut for handoff</button>
+        </div>
+        <p id="releaseMessage" role="status" class="message"></p>
+        <p id="connectHint" hidden class="hint">
+          Connect a destination using the publishing CLI, then refresh this
+          page.
+        </p>
+        <p class="hint" style="margin-top: 12px">
+          Publishing to a provider requires separate approval.
+        </p>
+        <div id="captionPanel" class="subsection" hidden>
+          <h3>Captions</h3>
+          <p class="hint">Set each cue’s start and end in seconds.</p>
+          <div id="cueRows"></div>
+          <div class="actions">
+            <button id="addCue">Add cue</button
+            ><button id="export">Save captions and re-export</button>
+          </div>
+          <p id="captionMessage" role="status" class="message"></p>
+        </div>
+      </section>
+      <section class="section" id="destinationPanel" hidden>
+        <h2>Provider delivery</h2>
+        <label for="provider">Connected destination</label
+        ><select id="provider"></select>
+        <label for="providerTitle">Video title</label
+        ><input type="text" id="providerTitle" />
+        <label for="providerCaption">Post caption</label
+        ><textarea id="providerCaption" rows="3"></textarea>
+        <label for="visibility">Visibility</label
+        ><select id="visibility"></select>
+        <div class="actions">
+          <button id="createSnapshot">Prepare provider preview</button
+          ><button id="checkSubmission">Check provider status</button>
+        </div>
+        <div class="subsection" id="snapshot" hidden>
+          <h3>Provider preview</h3>
+          <p
+            id="receiptInfo"
+            style="overflow-wrap: anywhere; white-space: pre-line"
+          ></p>
+          <video id="snapshotMovie" controls playsinline></video>
+          <div class="actions">
+            <button id="approveSnapshot">Approve provider preview</button
+            ><button class="primary" id="submitSnapshot" hidden>
+              Submit approved preview
+            </button>
+          </div>
+        </div>
+        <p id="providerMessage" class="message" role="status"></p>
+      </section>
+    </main>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const key = "reel-studio-current-job";
+      let job,
+        editing = false,
+        startingDraft = false,
+        working = false,
+        poll,
+        reference,
+        refURL,
+        mic,
+        timer,
+        lastPreview = "";
+      function message(id, text = "", error = false) {
+        const el = $(id);
+        el.textContent = text;
+        el.classList.toggle("error", error);
+      }
+      async function request(url, method = "GET", data, headers = {}) {
+        let body = data;
+        if (data !== undefined && !(data instanceof Blob)) {
+          body = JSON.stringify(data);
+          headers = { "Content-Type": "application/json", ...headers };
+        }
+        const response = await fetch(url, {
+          method,
+          body,
+          headers,
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw Object.assign(
+            new Error(
+              error.detail || "Request failed (" + response.status + ").",
+            ),
+            { status: response.status },
+          );
+        }
+        return response.status === 204 ? null : response.json();
+      }
+      function route(suffix = "") {
+        return "/jobs/" + encodeURIComponent(job.id) + suffix;
+      }
+      function hide(id, value) {
+        $(id).hidden = value;
+      }
+      function currentLink() {
+        const url = new URL(location.href);
+        if (job) url.searchParams.set("job", job.id);
+        else url.searchParams.delete("job");
+        history.replaceState(null, "", url);
+      }
+      function renderState(reset = false) {
+        if (!job || startingDraft) return;
+        const active = job.status === "rendering",
+          approved = Boolean(job.approved),
+          ready = job.status === "ready",
+          locked = approved && !editing;
+        hide("draftPanel", true);
+        hide("jobPanel", false);
+        hide("mediaPanel", !approved);
+        hide("previewPanel", !approved);
+        $("state").textContent = job.status;
+        $("jobBrief").textContent = job.brief || "";
+        if (reset) {
+          $("script").value = job.script || "";
+          $("utterance").value = job.script || "";
+        }
+        $("script").readOnly = locked || working || active;
+        hide("edit", !locked);
+        hide("save", locked);
+        hide("approve", locked);
+        $("approve").textContent = editing
+          ? "Save and approve"
+          : "Approve script";
+        for (const id of [
+          "save",
+          "approve",
+          "edit",
+          "visual",
+          "narration",
+          "removeNarration",
+          "render",
+          "export",
+          "addCue",
+          "newJob",
+        ])
+          $(id).disabled = working || active;
+        $("visualInfo").textContent = job.visual_type
+          ? "Saved picture: " + job.visual_type + "."
+          : "";
+        $("audioInfo").textContent = job.has_narration
+          ? "Recorded narration saved."
+          : "";
+        hide("removeNarration", !job.has_narration);
+        const voiceId = $("profile").value.trim() || job.profile_id;
+        $("renderHelp").textContent = job.has_narration
+          ? "The Reel will use your recorded narration."
+          : voiceId
+            ? "The Reel will use your voice profile."
+            : "Use a voice profile or upload recorded narration.";
+        const needVoice = !job.has_narration && !voiceId;
+        $("render").disabled =
+          working || active || editing || !job.visual_type || needVoice;
+        $("render").textContent = active
+          ? "Rendering…"
+          : job.status === "failed"
+            ? "Retry render"
+            : "Render Reel";
+        if (active) message("renderMessage", "Rendering on this computer…");
+        if (job.status === "failed")
+          message(
+            "renderMessage",
+            job.error || "Render failed. Check inputs and retry.",
+            true,
+          );
+        if (ready) message("renderMessage", "Preview ready.");
+        hide("preview", !ready);
+        hide("mp4Link", !ready);
+        hide("captionPanel", !ready);
+        hide("handoff", !ready);
+        const released =
+          ready &&
+          job.release?.sha256 === job.preview_sha256 &&
+          Boolean(job.preview_sha256);
+        syncDestinations(released);
+        $("handoff").disabled = working || released;
+        message(
+          "releaseMessage",
+          released ? "This exact cut is approved for handoff." : "",
+        );
+        if (ready && lastPreview !== job.preview_sha256) {
+          const url = route("/preview") + "?sha256=" + job.preview_sha256;
+          $("preview").src = $("mp4Link").href = url;
+          lastPreview = job.preview_sha256;
+          showCaptions();
+        }
+        if (!ready && lastPreview) {
+          $("preview").removeAttribute("src");
+          $("preview").load();
+          lastPreview = "";
+        }
+      }
+      async function refresh(reset = false) {
+        const id = job.id;
+        const state = await request(route());
+        if (job?.id !== id) return;
+        job = state;
+        startingDraft = false;
+        renderState(reset);
+        clearTimeout(poll);
+        if (job.status === "rendering") poll = setTimeout(pollJob, 2000);
+      }
+      async function pollJob() {
+        try {
+          await refresh();
+        } catch (e) {
+          message(
+            "renderMessage",
+            "Could not refresh: " + e.message + " Retrying…",
+            true,
+          );
+          poll = setTimeout(pollJob, 4000);
+        }
+      }
+      async function action(id, button, fn) {
+        if (working) return;
+        working = true;
+        $(button).disabled = true;
+        renderState();
+        message(id);
+        let failure;
+        try {
+          await fn();
+        } catch (e) {
+          failure = e;
+        } finally {
+          working = false;
+          $(button).disabled = false;
+          renderState();
+          if (failure) message(id, failure.message, true);
+        }
+      }
+      function setJob(state) {
+        clearTimeout(poll);
+        job = state;
+        editing = false;
+        lastPreview = "";
+        localStorage.setItem(key, job.id);
+        currentLink();
+        for (const id of [
+          "mediaMessage",
+          "jobMessage",
+          "renderMessage",
+          "captionMessage",
+        ])
+          message(id);
+        $("visual").value = $("narration").value = "";
+        renderState(true);
+        if (job.status === "rendering") poll = setTimeout(pollJob, 2000);
+      }
+      $("create").onclick = () =>
+        action("draftMessage", "create", async () => {
+          const brief = $("brief").value.trim();
+          if (!brief) throw Error("Enter a creative brief.");
+          setJob(await request("/jobs", "POST", { brief }));
+          $("script").focus();
+        });
+      $("newJob").onclick = () => {
+        startingDraft = true;
+        syncDestinations(false);
+        message("draftMessage");
+        hide("jobPanel", true);
+        hide("mediaPanel", true);
+        hide("previewPanel", true);
+        hide("draftPanel", false);
+        hide("back", false);
+        $("brief").value = "";
+        $("brief").focus();
+      };
+      $("back").onclick = () => {
+        startingDraft = false;
+        renderState();
+      };
+      $("edit").onclick = () => {
+        editing = true;
+        renderState();
+        message(
+          "jobMessage",
+          "Changing the approved words clears the previous narration and captions.",
+        );
+        $("script").focus();
+      };
+      async function storeScript() {
+        const script = $("script").value.trim();
+        if (!script) throw Error("Enter the spoken script.");
+        if (script !== job.script || editing)
+          await request(route("/script"), "PUT", { script });
+      }
+      $("save").onclick = () =>
+        action("jobMessage", "save", async () => {
+          await storeScript();
+          editing = false;
+          await refresh(true);
+          message("jobMessage", "Draft saved.");
+        });
+      $("approve").onclick = () =>
+        action("jobMessage", "approve", async () => {
+          await storeScript();
+          await request(route("/approve"), "POST", {});
+          editing = false;
+          await refresh(true);
+          message("jobMessage", "Script approved.");
+        });
+      async function upload(kind, type) {
+        const file = $(kind).files[0];
+        if (!file) return;
+        await action("mediaMessage", kind, async () => {
+          await request(route("/" + kind), "PUT", file, {
+            "Content-Type": type,
+          });
+          await refresh();
+          message("mediaMessage", file.name + " saved.");
+        });
+        $(kind).value = "";
+      }
+      $("visual").onchange = () => {
+        const f = $("visual").files[0];
+        if (f)
+          upload(
+            "visual",
+            f.type ||
+              (/\.mp4$/i.test(f.name)
+                ? "video/mp4"
+                : /\.png$/i.test(f.name)
+                  ? "image/png"
+                  : "image/jpeg"),
+          );
+      };
+      $("narration").onchange = () => upload("narration", "audio/wav");
+      $("removeNarration").onclick = () =>
+        action("mediaMessage", "removeNarration", async () => {
+          await request(route("/narration"), "DELETE");
+          await refresh();
+          message("mediaMessage", "Recorded narration removed from this Reel.");
+        });
+      $("render").onclick = () =>
+        action("renderMessage", "render", async () => {
+          const profile_id = $("profile").value.trim() || job.profile_id;
+          const args = job.has_narration ? {} : { profile_id };
+          await request(route("/render"), "POST", args);
+          lastPreview = "";
+          await refresh();
+        });
+      $("refresh").onclick = () =>
+        action("renderMessage", "refresh", () => refresh());
+      $("handoff").onclick = () =>
+        action("releaseMessage", "handoff", async () => {
+          await request(route("/approve-preview"), "POST", {
+            sha256: lastPreview,
+          });
+          await refresh();
+        });
+      function cueField(row, label, type, value) {
+        const wrap = document.createElement("label"),
+          input = document.createElement("input");
+        wrap.textContent = label;
+        input.type = type;
+        if (type === "number") {
+          input.step = "0.01";
+          input.min = "0";
+          input.max = "15";
+        }
+        input.value = value;
+        wrap.append(input);
+        row.append(wrap);
+        return input;
+      }
+      function addCue(cue) {
+        const row = document.createElement("div");
+        row.className = "cue";
+        cueField(row, "Start", "number", cue.start);
+        cueField(row, "End", "number", cue.end);
+        cueField(row, "Caption", "text", cue.text);
+        const del = document.createElement("button");
+        del.textContent = "Remove";
+        del.onclick = () => row.remove();
+        row.append(del);
+        $("cueRows").append(row);
+      }
+      function showCaptions() {
+        $("cueRows").replaceChildren();
+        for (const cue of job.captions || []) addCue(cue);
+      }
+      $("addCue").onclick = () => {
+        const fields = $("cueRows").lastElementChild?.querySelectorAll("input");
+        const start = fields ? Math.min(15, Number(fields[1].value)) : 0;
+        addCue({ start, end: Math.min(15, start + 2), text: "" });
+      };
+      $("export").onclick = () =>
+        action("captionMessage", "export", async () => {
+          const captions = Array.from($("cueRows").children, (row) => {
+            const [s, e, t] = row.querySelectorAll("input");
+            const start = s.valueAsNumber,
+              end = e.valueAsNumber,
+              text = t.value.trim();
+            if (
+              !text ||
+              !Number.isFinite(start) ||
+              !Number.isFinite(end) ||
+              start < 0 ||
+              end > 15 ||
+              start >= end
+            )
+              throw Error(
+                "Each caption needs text and a valid interval within 15 seconds.",
+              );
+            return { start, end, text };
+          });
+          await request(route("/captions"), "PUT", { captions });
+          try {
+            await request(route("/render"), "POST", {});
+          } catch (e) {
+            await refresh();
+            message(
+              "renderMessage",
+              "Captions saved. Re-export failed: " + e.message,
+              true,
+            );
+            return;
+          }
+          lastPreview = "";
+          await refresh();
+        });
+      function selectReference(blob) {
+        reference = blob;
+        if (refURL) URL.revokeObjectURL(refURL);
+        refURL = URL.createObjectURL(blob);
+        $("refPlayer").src = refURL;
+        hide("refPlayer", false);
+        $("consent").checked = false;
+        message("enrollMessage", "Reference ready. Listen before enrolling.");
+      }
+      $("ref").onchange = () => {
+        const f = $("ref").files[0];
+        if (f) selectReference(f);
+      };
+      function encodeWav(buffer) {
+        const samples = buffer.getChannelData(0),
+          bytes = new ArrayBuffer(44 + 2 * samples.length),
+          v = new DataView(bytes);
+        const word = (pos, text) => {
+          for (let i = 0; i < text.length; i++)
+            v.setUint8(pos + i, text.charCodeAt(i));
+        };
+        word(0, "RIFF");
+        v.setUint32(4, bytes.byteLength - 8, true);
+        word(8, "WAVE");
+        word(12, "fmt ");
+        v.setUint32(16, 16, true);
+        v.setUint16(20, 1, true);
+        v.setUint16(22, 1, true);
+        v.setUint32(24, buffer.sampleRate, true);
+        v.setUint32(28, 2 * buffer.sampleRate, true);
+        v.setUint16(32, 2, true);
+        v.setUint16(34, 16, true);
+        word(36, "data");
+        v.setUint32(40, bytes.byteLength - 44, true);
+        samples.forEach((x, i) =>
+          v.setInt16(
+            44 + i * 2,
+            Math.round(Math.max(-1, Math.min(1, x)) * 32767),
+            true,
+          ),
+        );
+        return new Blob([bytes], { type: "audio/wav" });
+      }
+      $("record").onclick = async () => {
+        if (mic?.state === "recording") {
+          mic.stop();
+          return;
+        }
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          mic = new MediaRecorder(stream);
+          const chunks = [];
+          mic.ondataavailable = (e) => chunks.push(e.data);
+          mic.onstop = async () => {
+            clearTimeout(timer);
+            stream.getTracks().forEach((t) => t.stop());
+            $("record").textContent = "Record microphone";
+            let ctx;
+            try {
+              ctx = new AudioContext();
+              selectReference(
+                encodeWav(
+                  await ctx.decodeAudioData(
+                    await new Blob(chunks).arrayBuffer(),
+                  ),
+                ),
+              );
+            } catch (e) {
+              message("enrollMessage", e.message, true);
+            } finally {
+              if (ctx) await ctx.close();
+            }
+          };
+          mic.start();
+          $("record").textContent = "Stop recording";
+          message("enrollMessage", "Recording…");
+          timer = setTimeout(() => {
+            if (mic.state === "recording") mic.stop();
+          }, 29000);
+        } catch (e) {
+          stream?.getTracks().forEach((t) => t.stop());
+          message("enrollMessage", e.message, true);
+        }
+      };
+      $("enroll").onclick = () =>
+        action("enrollMessage", "enroll", async () => {
+          if (!reference || !$("consent").checked)
+            throw Error("Choose a recording and confirm speaker permission.");
+          const result = await request("/profiles", "POST", reference, {
+            "Content-Type": "audio/wav",
+            "X-Voice-Consent": "yes",
+          });
+          $("profile").value = result.profile_id;
+          localStorage.setItem("voice-profile", result.profile_id);
+          message("enrollMessage", "Voice enrolled and ready to use.");
+        });
+      $("profile").value = localStorage.getItem("voice-profile") || "";
+      $("profile").oninput = () => {
+        localStorage.setItem("voice-profile", $("profile").value.trim());
+        renderState();
+      };
+      $("synthesize").onclick = () =>
+        action("voiceMessage", "synthesize", async () => {
+          const profile_id = $("profile").value.trim(),
+            text = $("utterance").value.trim();
+          if (!profile_id || !text)
+            throw Error("Enter a voice profile and speech preview text.");
+          hide("wavLink", true);
+          hide("sample", true);
+          message("voiceMessage", "Generating speech…");
+          const result = await request("/synthesize", "POST", {
+            profile_id,
+            text,
+          });
+          $("sample").src = $("wavLink").href = result.url;
+          hide("sample", false);
+          hide("wavLink", false);
+          message("voiceMessage", "Speech preview ready.");
+        });
+      let destinationKey = "",
+        receipt = null,
+        providerEpoch = 0,
+        pendingProvider = false;
+      const providerNames = { youtube: "YouTube", instagram: "Instagram" };
+      function endpoint(provider, action) {
+        return route("/destinations/" + provider + "/" + action);
+      }
+      function option(value, label) {
+        const element = document.createElement("option");
+        element.value = value;
+        element.textContent = label;
+        return element;
+      }
+      function showReceipt(state) {
+        receipt = state;
+        providerControls(pendingProvider);
+        hide("snapshot", !state);
+        if (!state) {
+          $("snapshotMovie").removeAttribute("src");
+          $("snapshotMovie").load();
+          return;
+        }
+        const provider = $("provider").value;
+        $("receiptInfo").textContent = [
+          providerNames[provider] +
+            " · " +
+            state.visibility +
+            " · " +
+            state.status,
+          "Account: " + state.account_id,
+          "Title: " + state.title,
+          "Caption: " + (state.caption || "(empty)"),
+          "SHA-256: " + state.sha256,
+          ...(state.remote_id ? ["Provider ID: " + state.remote_id] : []),
+        ].join("\n");
+        const video =
+          endpoint(provider, "video") +
+          "?preview_id=" +
+          encodeURIComponent(state.preview_id);
+        if ($("snapshotMovie").getAttribute("src") !== video)
+          $("snapshotMovie").src = video;
+        hide("approveSnapshot", state.status !== "preview");
+        const terminal = [
+          "unknown",
+          "failed_before_publish",
+          "published",
+        ].includes(state.status);
+        const actionable = state.status !== "preview" && !terminal;
+        hide("submitSnapshot", !actionable);
+        $("submitSnapshot").textContent =
+          state.status !== "approved"
+            ? "Resume submission"
+            : state.visibility === "public"
+              ? "Publish publicly to " + providerNames[provider]
+              : "Upload to " +
+                providerNames[provider] +
+                " (" +
+                state.visibility +
+                ")";
+      }
+      function providerControls(busy) {
+        for (const id of [
+          "provider",
+          "checkSubmission",
+          "approveSnapshot",
+          "submitSnapshot",
+        ])
+          $(id).disabled = busy;
+        const submitted =
+          receipt && !["preview", "approved"].includes(receipt.status);
+        for (const id of ["providerTitle", "providerCaption", "createSnapshot"])
+          $(id).disabled = busy || submitted;
+        $("visibility").disabled =
+          busy || submitted || $("provider").value === "instagram";
+      }
+      function syncDestinations(released) {
+        const nextKey =
+          released && !startingDraft ? job.id + "/" + job.preview_sha256 : "";
+        if (destinationKey === nextKey) return;
+        destinationKey = nextKey;
+        const epoch = ++providerEpoch;
+        hide("destinationPanel", true);
+        hide("connectHint", true);
+        showReceipt(null);
+        message("providerMessage");
+        if (!nextKey) return;
+        request("/destinations")
+          .then((data) => {
+            if (epoch !== providerEpoch || !data.available) return;
+            const names = (data.providers || []).filter((name) =>
+              Object.hasOwn(providerNames, name),
+            );
+            if (!names.length) {
+              hide("connectHint", false);
+              return;
+            }
+            names.sort((a, b) =>
+              a === "youtube" ? -1 : b === "youtube" ? 1 : 0,
+            );
+            $("provider").replaceChildren(
+              ...names.map((name) => option(name, providerNames[name])),
+            );
+            $("providerTitle").value = job.brief.slice(0, 100);
+            $("providerCaption").value = job.script;
+            hide("destinationPanel", false);
+            changeProvider();
+          })
+          .catch(() => {});
+      }
+      function changeProvider() {
+        ++providerEpoch;
+        const target = $("provider").value;
+        const values =
+          target === "instagram"
+            ? ["public"]
+            : ["private", "unlisted", "public"];
+        $("visibility").replaceChildren(
+          ...values.map((value) => option(value, value)),
+        );
+        providerControls(false);
+        showReceipt(null);
+        message("providerMessage");
+        checkStatus(false);
+      }
+      async function checkStatus(explicit) {
+        const epoch = ++providerEpoch;
+        const provider = $("provider").value;
+        try {
+          const state = await request(endpoint(provider, "status"));
+          if (epoch !== providerEpoch || !state.preview_id) return;
+          if (state.sha256 !== job.preview_sha256) {
+            showReceipt(null);
+            message(
+              "providerMessage",
+              "Prepare a new provider preview for this cut.",
+            );
+            return;
+          }
+          $("providerTitle").value = state.title;
+          $("providerCaption").value = state.caption;
+          $("visibility").value = state.visibility;
+          showReceipt(state);
+          if (explicit)
+            message("providerMessage", "Provider status refreshed.");
+        } catch (e) {
+          if (epoch !== providerEpoch) return;
+          if (e.status !== 404 || explicit)
+            message(
+              "providerMessage",
+              e.status === 404 ? "No saved provider preview." : e.message,
+              e.status !== 404,
+            );
+        }
+      }
+      async function providerAction(action, payload) {
+        if (pendingProvider) return;
+        const epoch = ++providerEpoch;
+        pendingProvider = true;
+        providerControls(true);
+        message("providerMessage");
+        try {
+          const state = await request(
+            endpoint($("provider").value, action),
+            "POST",
+            payload,
+          );
+          if (epoch === providerEpoch) showReceipt(state);
+        } catch (e) {
+          if (epoch === providerEpoch) {
+            showReceipt(
+              action === "publish" && receipt
+                ? { ...receipt, status: "unknown" }
+                : null,
+            );
+            message(
+              "providerMessage",
+              e.message + " Check provider status before continuing.",
+              true,
+            );
+          }
+        } finally {
+          pendingProvider = false;
+          providerControls(false);
+        }
+      }
+      $("provider").onchange = changeProvider;
+      for (const id of ["providerTitle", "providerCaption", "visibility"])
+        $(id).oninput = () => {
+          ++providerEpoch;
+          showReceipt(null);
+          message(
+            "providerMessage",
+            "Prepare a new preview for these changes.",
+          );
+        };
+      $("createSnapshot").onclick = () =>
+        providerAction("preview", {
+          title: $("providerTitle").value,
+          caption: $("providerCaption").value,
+          visibility: $("visibility").value,
+        });
+      $("checkSubmission").onclick = () => checkStatus(true);
+      $("approveSnapshot").onclick = () => {
+        if (receipt?.status === "preview")
+          providerAction("approve", { preview_id: receipt.preview_id });
+      };
+      $("submitSnapshot").onclick = () => {
+        if (receipt && !$("submitSnapshot").hidden)
+          providerAction("publish", { preview_id: receipt.preview_id });
+      };
+      const resume =
+        new URL(location.href).searchParams.get("job") ||
+        localStorage.getItem(key);
+      if (resume)
+        request("/jobs/" + encodeURIComponent(resume))
+          .then(setJob)
+          .catch((e) => {
+            message(
+              "draftMessage",
+              "Could not resume the saved Reel: " + e.message,
+              true,
+            );
+            if (e.status === 404) localStorage.removeItem(key);
+          });
+    </script>
+  </body>
+</html>

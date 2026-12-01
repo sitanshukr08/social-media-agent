@@ -1,0 +1,313 @@
+"""Local-only production API. Launch with python -m studio.server."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import uuid
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import destinations, jobs, voice
+
+
+os.umask(0o077)
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+voice.routes(app)
+
+
+@app.middleware("http")
+async def local(req, next_handler):
+    origin = req.headers.get("origin")
+    if origin and origin != "http://" + req.headers.get("host", ""):
+        return JSONResponse(
+            {"detail": "Cross-origin request rejected."}, status_code=403
+        )
+    result = await next_handler(req)
+    result.headers.update(
+        {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "no-referrer",
+        }
+    )
+    return result
+
+
+@app.exception_handler(ValueError)
+async def invalid(req, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+@app.exception_handler(FileNotFoundError)
+async def missing(req, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=404)
+
+
+@app.exception_handler(BlockingIOError)
+async def busy(req, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+async def payload(req):
+    if req.headers.get("content-type", "").split(";")[0] != "application/json":
+        raise HTTPException(415, "Send a JSON object.")
+    buf = bytearray()
+    async for chunk in req.stream():
+        if len(buf) + len(chunk) > 32768:
+            raise HTTPException(413, "JSON is too large.")
+        buf.extend(chunk)
+    try:
+        value = json.loads(buf)
+    except (ValueError, UnicodeError):
+        raise ValueError("Invalid JSON.") from None
+    if not isinstance(value, dict):
+        raise ValueError("Send a JSON object.")
+    return value
+
+
+@app.get("/")
+def index():
+    return FileResponse(Path(__file__).with_name("index.html"))
+
+
+@app.get("/health")
+def health():
+    from . import avatar
+
+    return {
+        "ready": voice.ready(),
+        "model": "OpenVoice V2",
+        "base": "Kokoro-82M",
+        "bind": "loopback",
+        "avatar": avatar.readiness(),
+    }
+
+
+@app.post("/jobs", status_code=201)
+async def create(req: Request):
+    brief = (await payload(req)).get("brief")
+    if not isinstance(brief, str):
+        raise ValueError("Supply a text brief.")
+    return jobs.create(brief)
+
+
+@app.get("/jobs/{key}")
+def status(key: str):
+    return jobs.status(jobs.directory(key))
+
+
+@app.put("/jobs/{key}/script")
+async def edit_script(key: str, req: Request):
+    script = (await payload(req)).get("script")
+    if not isinstance(script, str) or not 1 <= len(script.strip()) <= 500:
+        raise ValueError("Use 1–500 characters for the spoken script.")
+    folder = jobs.directory(key)
+    with jobs.locked(folder):
+        job = jobs.read(folder)
+        if script.strip() != job["script"]:
+            job.update(
+                script=script.strip(),
+                approved=False,
+                narration=None,
+                has_narration=False,
+                captions=[],
+                auto_captions=True,
+            )
+            jobs.invalidate(folder, job)
+            jobs.save(folder, job)
+        return job
+
+
+@app.post("/jobs/{key}/approve")
+def approve(key: str):
+    folder = jobs.directory(key)
+    with jobs.locked(folder):
+        job = jobs.read(folder)
+        if not job["approved"]:
+            job.update(approved=True, status="approved")
+            jobs.save(folder, job)
+        return job
+
+
+async def upload(key, req, visual):
+    folder = jobs.directory(key)
+    types = (
+        {"image/png": ".png", "image/jpeg": ".jpg", "video/mp4": ".mp4"}
+        if visual
+        else {"audio/wav": ".wav", "audio/x-wav": ".wav"}
+    )
+    ext = types.get(req.headers.get("content-type", "").split(";")[0])
+    if not ext:
+        raise HTTPException(415, "Unsupported media type.")
+    limit = 128 * 1024 * 1024 if ext == ".mp4" else 24 * 1024 * 1024
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        temp = Path(tmp) / ("upload" + ext)
+        size = 0
+        with temp.open("wb") as f:
+            async for chunk in req.stream():
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, "Upload exceeds size limit.")
+                f.write(chunk)
+        if visual:
+            await run_in_threadpool(jobs.inspect_visual, temp, ext == ".mp4")
+        else:
+            await run_in_threadpool(jobs.wav_info, temp)
+        name = await run_in_threadpool(jobs.sha, temp) + ext
+        with jobs.locked(folder):
+            job = jobs.read(folder)
+            field = "visual" if visual else "narration"
+            if job[field] != name:
+                temp.replace(folder / name)
+                job[field] = name
+                if visual:
+                    job["visual_type"] = "donor" if ext == ".mp4" else "portrait"
+                else:
+                    job["has_narration"] = True
+                jobs.invalidate(folder, job)
+                jobs.save(folder, job)
+            return job
+
+
+@app.put("/jobs/{key}/visual")
+async def visual(key: str, req: Request):
+    return await upload(key, req, True)
+
+
+@app.put("/jobs/{key}/narration")
+async def narration(key: str, req: Request):
+    return await upload(key, req, False)
+
+
+@app.delete("/jobs/{key}/narration")
+def clear_narration(key: str):
+    folder = jobs.directory(key)
+    with jobs.locked(folder):
+        job = jobs.read(folder)
+        if job["narration"]:
+            job.update(narration=None, has_narration=False)
+            jobs.invalidate(folder, job)
+            jobs.save(folder, job)
+        return job
+
+
+@app.put("/jobs/{key}/captions")
+async def captions(key: str, req: Request):
+    cues = (await payload(req)).get("captions")
+    jobs.check_captions(cues)
+    folder = jobs.directory(key)
+    with jobs.locked(folder):
+        job = jobs.read(folder)
+        if job["auto_captions"] or cues != job["captions"]:
+            job.update(captions=cues, auto_captions=False)
+            jobs.invalidate(folder, job)
+            jobs.save(folder, job)
+        return job
+
+
+@app.post("/jobs/{key}/render", status_code=202)
+async def render(key: str, req: Request):
+    profile = (await payload(req)).get("profile_id")
+    if profile is not None:
+        try:
+            profile = uuid.UUID(profile).hex
+        except (AttributeError, TypeError, ValueError):
+            raise ValueError("Invalid profile ID.") from None
+    return await run_in_threadpool(jobs.start, jobs.directory(key), profile)
+
+
+@app.get("/jobs/{key}/preview")
+def preview(key: str, sha256: str = None):
+    folder = jobs.directory(key)
+    current = jobs.status(folder)
+    if sha256 and sha256 != current.get("preview_sha256"):
+        raise HTTPException(409, "This preview revision is stale.")
+    if current["status"] != "ready":
+        raise HTTPException(409, "Render the current revision first.")
+    return FileResponse(
+        folder / "cache" / (current["preview_sha256"] + ".mp4"), media_type="video/mp4"
+    )
+
+
+@app.post("/jobs/{key}/approve-preview")
+async def approve_preview(key: str, req: Request):
+    digest = (await payload(req)).get("sha256")
+    folder = jobs.directory(key)
+    with jobs.locked(folder):
+        job = jobs.read(folder)
+        if (
+            job["status"] != "ready"
+            or digest != job.get("preview_sha256")
+            or digest != await run_in_threadpool(jobs.sha, folder / "preview.mp4")
+        ):
+            raise HTTPException(
+                409, "The cut changed. Review the current video before approving."
+            )
+        job["release"] = {"sha256": digest, "preview": "preview.mp4"}
+        jobs.save(folder, job)
+        return job
+
+
+@app.post("/reels", status_code=202)
+async def legacy_reel(req: Request):
+    audio = voice.audio_path((await payload(req)).get("audio_id"))
+    visual = Path(os.environ.get("STUDIO_DEFAULT_PORTRAIT", ""))
+    if not visual.is_file():
+        raise HTTPException(
+            503, "Set STUDIO_DEFAULT_PORTRAIT to an authorized PNG or JPEG."
+        )
+    jobs.wav_info(audio)
+    jobs.inspect_visual(visual, False)
+    job = jobs.create("Voice study.")
+    folder = jobs.directory(job["id"])
+    image_name = jobs.sha(visual) + visual.suffix.lower()
+    audio_name = jobs.sha(audio) + ".wav"
+    shutil.copyfile(visual, folder / image_name)
+    shutil.copyfile(audio, folder / audio_name)
+    job.update(
+        approved=True,
+        visual=image_name,
+        visual_type="portrait",
+        narration=audio_name,
+        has_narration=True,
+        auto_captions=False,
+    )
+    jobs.save(folder, job)
+    jobs.start(folder, None)
+    return {"reel_id": job["id"], "status_url": "/reels/" + job["id"]}
+
+
+@app.get("/reels/{key}")
+def legacy_status(key: str):
+    result = status(key)
+    return {
+        "status": result["status"],
+        "url": f"/reels/{key}/video",
+        "detail": result["error"],
+    }
+
+
+@app.get("/reels/{key}/video")
+def legacy_video(key: str):
+    return preview(key)
+
+
+destinations.routes(app, payload)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=int(os.environ.get("STUDIO_PORT", "8767")),
+        access_log=False,
+    )
