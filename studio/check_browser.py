@@ -22,6 +22,17 @@ def check_preview(page):
     }""")
     page.wait_for_function("document.querySelector('#preview').currentTime > 0.1")
     page.locator("#preview").evaluate("movie => movie.pause()")
+    page.locator("#preview").evaluate("movie => { movie.currentTime = 1.5 / 30 }")
+    expect(page.locator("#frameNumber")).to_have_text("Frame 2 of 450")
+    page.get_by_role("button", name="Previous frame").click()
+    expect(page.locator("#frameNumber")).to_have_text("Frame 1 of 450")
+    expect(page.locator("#previousFrame")).to_be_disabled()
+    page.get_by_role("button", name="Next frame").click()
+    expect(page.locator("#frameNumber")).to_have_text("Frame 2 of 450")
+    page.wait_for_function("""() => {
+        const video = document.querySelector("#preview");
+        return video.paused && !video.seeking && Math.abs(video.currentTime - 1.5 / 30) < .001;
+    }""")
 
 
 def check_library(page, original_url, rendered, artifacts=None, variant_narration=None, variant_script="The lantern is ready. Let us record the scene again."):

@@ -1,5 +1,6 @@
 """Offline GPU workers for a portrait or a continuous single-speaker donor."""
 import fcntl
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -37,13 +38,17 @@ def readiness():
             for name, files in BACKENDS.items()}
 
 
-def render(visual: Path, audio: Path, output: Path):
+def render(visual: Path, audio: Path, output: Path, *, conditioning_delay_frames=0):
     """Build a silent H.264 picture. The export step owns the final audio track."""
     visual, audio, output = (
         Path(visual).resolve(strict=True), Path(audio).resolve(strict=True), Path(output).resolve())
     meta = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-protocol_whitelist", "file",
         "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "json", str(visual)]))
     backend = "soulx" if visual.suffix.lower() in {".jpg", ".jpeg", ".png"} else "musetalk"
+    if type(conditioning_delay_frames) is not int or abs(conditioning_delay_frames) > 3:
+        raise ValueError("Use an integer conditioning delay between -3 and 3 native frames.")
+    if conditioning_delay_frames and backend != "musetalk":
+        raise ValueError("Conditioning delay requires a moving donor.")
     if not meta["streams"]:
         raise ValueError("The visual has no decodable picture.")
     if not readiness()[backend]:
@@ -59,7 +64,8 @@ def render(visual: Path, audio: Path, output: Path):
                    MPLCONFIGDIR=str(root/"cache/matplotlib"), TORCH_HOME=str(root/"cache/torch"),
                    PYTHONDONTWRITEBYTECODE="1", OMP_NUM_THREADS="4", TOKENIZERS_PARALLELISM="false")
         result = subprocess.run([str(runtime/"venv/bin/python"), "-B", str(Path(__file__).resolve()),
-                                 backend, str(visual), str(audio), str(movie)], env=env)
+                                 backend, str(visual), str(audio), str(movie),
+                                 str(conditioning_delay_frames)], env=env)
         if result.returncode:
             detail = movie.with_suffix(".error.txt")
             raise RuntimeError(detail.read_text() if detail.exists()
@@ -113,7 +119,23 @@ def portrait(visual, audio, output, models):
             raise RuntimeError("Portrait encoder returned incomplete video.")
 
 
-def moving(visual, audio, output, models):
+def conditioning_indices(count, delay):
+    """Map a donor frame to a conditioning chunk. Preserve the source clock at both ends."""
+    return [min(max(frame - delay, 0), count - 1) for frame in range(count)]
+
+
+def single_face(primary, refined, rgb, index):
+    faces = primary.process(rgb).multi_face_landmarks
+    if not faces:
+        # The higher-detail tracker can acquire a profile that the default mesh
+        # misses. Never use the retry to pick a face out of an ambiguous frame.
+        faces = refined().process(rgb).multi_face_landmarks
+    if not faces or len(faces) != 1:
+        raise ValueError(f"Expected one clearly visible face on donor frame {index}.")
+    return faces[0]
+
+
+def moving(visual, audio, output, models, conditioning_delay_frames=0):
     import cv2
     import numpy as np
     import mediapipe as mp
@@ -136,11 +158,20 @@ def moving(visual, audio, output, models):
     processor = AudioProcessor(str(models/"whisper"))
     features,samples = processor.get_audio_feature(str(audio))
     chunks = processor.get_whisper_chunk(features,"cuda",torch.float16,whisper,samples,fps=fps)
+    if conditioning_delay_frames:
+        chunks = chunks[conditioning_indices(len(chunks), conditioning_delay_frames)]
     decode = ["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file","-noautorotate",
               "-i",str(visual),"-map","0:v:0","-an","-vf",f"fps={fps},scale={w}:{h}",
               "-frames:v",str(len(chunks)),"-threads","2","-f","rawvideo","-pix_fmt","bgr24","pipe:1"]
     offset = None
-    with mp.solutions.face_mesh.FaceMesh(max_num_faces=2) as mesh, subprocess.Popen(decode,stdout=subprocess.PIPE) as source, encoder(output,w,h,fps,"bgr24") as ff:
+    with ExitStack() as trackers, subprocess.Popen(decode,stdout=subprocess.PIPE) as source, encoder(output,w,h,fps,"bgr24") as ff:
+        mesh = trackers.enter_context(mp.solutions.face_mesh.FaceMesh(max_num_faces=2))
+        refined_mesh = None
+        def refined():
+            nonlocal refined_mesh
+            if refined_mesh is None:
+                refined_mesh = trackers.enter_context(mp.solutions.face_mesh.FaceMesh(max_num_faces=2, refine_landmarks=True))
+            return refined_mesh
         try:
             for i in range(0,len(chunks),4):
                 batch = chunks[i:i+4]
@@ -150,10 +181,8 @@ def moving(visual, audio, output, models):
                     if len(buf)!=w*h*3:
                         raise ValueError("Donor ends before narration. Supply a continuous shot covering the full duration.")
                     frame = np.frombuffer(buf,dtype=np.uint8).reshape(h,w,3).copy()
-                    faces = mesh.process(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)).multi_face_landmarks
-                    if not faces or len(faces)!=1:
-                        raise ValueError(f"Expected one clearly visible face on donor frame {index}.")
-                    points = np.array([(p.x*w,p.y*h) for p in faces[0].landmark])
+                    face = single_face(mesh, refined, cv2.cvtColor(frame,cv2.COLOR_BGR2RGB), index)
+                    points = np.array([(p.x*w,p.y*h) for p in face.landmark])
                     lo,hi = points.min(0),points.max(0)
                     pad = .06*(hi-lo)
                     x,y,X,Y = np.r_[lo-pad,hi+pad].astype(int).clip([0,0,0,0],[w,h,w,h])
@@ -199,7 +228,12 @@ if __name__ == "__main__":
     torch.manual_seed(42)
     try:
         with torch.inference_mode():
-            (portrait if backend=="soulx" else moving)(*map(Path,sys.argv[2:]),root/"models")
+            visual, audio, output = map(Path, sys.argv[2:5])
+            if backend == "soulx":
+                portrait(visual, audio, output, root/"models")
+            else:
+                delay = int(sys.argv[5]) if len(sys.argv) > 5 else 0
+                moving(visual, audio, output, root/"models", delay)
     except ValueError as error:
         Path(sys.argv[4]).with_suffix(".error.txt").write_text(str(error)[:300])
         raise
