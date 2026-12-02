@@ -26,6 +26,22 @@ STUDIO_AVATAR_FIXTURES=/absolute/path/to/fixture \
 STUDIO_AVATAR_RESULTS=/absolute/path/to/results python3 -m unittest -v test_avatar_integration
 ```
 
+## Compare lip timing on an authorized take
+
+The production donor worker uses the current audio feature window at each donor frame. If the ordinary tracker finds no face, it retries that frame with MediaPipe's refined landmarks. Both trackers must return an unambiguous result whenever used for the final crop. A multiple-face result from the ordinary tracker stops the job immediately.
+
+To investigate a suspected timing offset, use the installed Studio Python environment and supply one clean donor MP4 and its independent narration WAV. The following command renders two takes under the same GPU lock and produces a labeled comparison with a single soundtrack. Choose a new, private output directory.
+
+```sh
+"$STUDIO_HOME/venv/bin/python" -m studio.compare_timing motion.mp4 narration.wav /absolute/private/timing-check --delay-frames 1
+```
+
+If using the default installation, set `STUDIO_HOME="$HOME/.local/share/social-media-agent"` first. Positive delay selects earlier audio features for the current donor frame and clamps the first frame at the boundary. Body motion and soundtrack keep their original clocks. The command pads the PCM tail by less than one native picture frame when needed and records the number of added samples. The result includes silent native pictures, the shared WAV, and `review/comparison.mp4`. `review/receipt.json` records decoded panel checks, frame timestamps and per-channel audio correlations. With two already-rendered matching pictures, use `python -m studio.compare_pictures LEFT.mp4 RIGHT.mp4 MASTER.wav NEW_DIRECTORY "Left label" "Right label"` in an environment with NumPy, FFmpeg and ffprobe.
+
+Review both sides through every contact and through the following vowel. Inspect the first tooth reveal, the seal, and the reopening together. In Studio, **Previous frame** and **Next frame** step through the delivered 30 fps cut. The native comparison retains the renderer's cadence, which can differ from the delivery cadence.
+
+On three new authored controls, a one-frame delay reproduced 4 of 9 expected closure–reopening pairs versus 1 of 9 with production timing. All three still had parted lips during the authored pause. On a separate filmed comparison the blinded reviewer accepted 3 of 5 scorable events with production timing and 1 of 5 with delay. Both original runs failed to acquire a face on one additional donor. The refined-tracker retry recovered the 96-frame donor in a subsequent diagnostic. These small evaluations support retaining the production timing; creators can run their own matched comparison. The tests do not establish human likeness or a universal correction.
+
 ## Sources and terms
 
 | Component | Use and published license |

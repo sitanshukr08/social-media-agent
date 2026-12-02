@@ -366,6 +366,11 @@
         ><button id="refresh">Refresh status</button>
         <p id="renderMessage" role="status" class="message"></p>
         <video id="preview" controls playsinline hidden></video>
+        <div class="actions" id="frameTools" hidden aria-label="Inspect the delivered cut">
+          <button id="previousFrame">Previous frame</button>
+          <button id="nextFrame">Next frame</button>
+          <span id="frameNumber"></span>
+        </div>
         <div class="actions">
           <a class="download" id="mp4Link" download="private-reel.mp4" hidden
             >Download MP4</a
@@ -472,6 +477,32 @@
       function hide(id, value) {
         $(id).hidden = value;
       }
+      const previewMovie = $("preview");
+      // The delivered vertical MP4 is always 30 fps. Seek inside the desired
+      // frame interval to avoid rounding onto an adjacent presentation time.
+      function frameInfo() {
+        const count = Number.isFinite(previewMovie.duration)
+          ? Math.round(30 * previewMovie.duration) : 0;
+        const index = Math.max(0, Math.min(count - 1, Math.floor(previewMovie.currentTime * 30 + 1e-6)));
+        return { count, index };
+      }
+      function updateFrameTools() {
+        const { count, index } = frameInfo();
+        $("frameNumber").textContent = count ? `Frame ${index + 1} of ${count}` : "";
+        $("previousFrame").disabled = !count || !index;
+        $("nextFrame").disabled = !count || index >= count - 1;
+      }
+      function stepFrame(delta) {
+        previewMovie.pause();
+        const { count, index } = frameInfo();
+        if (count) previewMovie.currentTime = (Math.min(count - 1, Math.max(0, index + delta)) + 0.5) / 30;
+        updateFrameTools();
+      }
+      $("previousFrame").onclick = () => stepFrame(-1);
+      $("nextFrame").onclick = () => stepFrame(1);
+      for (const event of ["loadedmetadata", "emptied", "seeked", "timeupdate"])
+        previewMovie.addEventListener(event, updateFrameTools);
+
       function currentLink() {
         const url = new URL(location.href);
         if (job) url.searchParams.set("job", job.id);
@@ -644,6 +675,7 @@
           );
         if (ready) message("renderMessage", "Preview ready.");
         hide("preview", !ready);
+        hide("frameTools", !ready);
         hide("mp4Link", !ready);
         hide("packageLink", !ready);
         hide("captionPanel", !ready);
