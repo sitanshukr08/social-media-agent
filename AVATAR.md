@@ -74,3 +74,26 @@ For visual review compare the same donor, audio and captions across revisions.
 Check several mouth contacts, compare freckles against the source, and step
 through blinks. A change to overall output dimensions cannot restore skin
 texture lost within the model crop.
+
+## Speech-driven blinks and gaze
+
+For a steady MP4 with a front-facing presenter and open eyes, select **Time
+blinks and gaze to speech** before rendering. The option starts off. Studio
+uses a mono copy of the narration to find pauses and emphasis, then applies
+small eye movements after mouth generation. The original audio supplies the
+soundtrack. The effect follows the waveform, with no understanding of sentence
+meaning or emotion. Inspect the eyelids at full size, particularly eyelashes.
+
+Studio checks the full normalized donor first. If the face is too small,
+oblique, unstable or already blinking, or there are no usable audio cues,
+Studio keeps the existing eyes. The ready episode shows the outcome. The
+usual single-face requirement for mouth generation still applies. A second
+tracking pass adds CPU time. The setting is specific to the selected donor.
+
+POST `{"speech_eyes":true}` to `/jobs/{id}/render` with the usual profile ID
+if required. Use a JSON boolean. Omission retains the job's current setting.
+Switching the setting invalidates the old rendered approval and picture cache.
+On success, read `eye_timeline.applied` before interpreting `blinks` (seconds)
+and `gaze` (seconds and signed strength). Caption-only revisions can reuse the
+performance. Run `python -m unittest test_speech_eyes` in the avatar environment
+to include the pixel-locality test.

@@ -136,12 +136,19 @@ def produce(folder):
         def animate(path):
             from . import avatar
 
-            avatar.render(folder / job["visual"], audio, path)
+            if job.get("speech_eyes"):
+                avatar.render(folder / job["visual"], audio, path, speech_eyes=True)
+                job["eye_timeline"] = json.loads(path.with_suffix(".eyes.json").read_text())
+            else:
+                job.pop("eye_timeline", None)
+                avatar.render(folder / job["visual"], audio, path)
 
         # A caption-only revision must reuse the original approved performance.
         legacy = fingerprint("avatar-v1", job["visual"], jobs.sha(audio))
         avatar_key = legacy
-        if (job["visual"].endswith(".mp4")
+        if job.get("speech_eyes"):
+            avatar_key = fingerprint("avatar-lips-eyes-v1", job["visual"], jobs.sha(audio))
+        elif (job["visual"].endswith(".mp4")
                 and job["checkpoints"].get("avatar", {}).get("key") != legacy):
             avatar_key = fingerprint("avatar-lips-v2", job["visual"], jobs.sha(audio))
         picture = stage(

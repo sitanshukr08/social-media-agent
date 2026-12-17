@@ -197,6 +197,8 @@ async def upload(key, req, visual):
                 job[field] = name
                 if visual:
                     job["visual_type"] = "donor" if ext == ".mp4" else "portrait"
+                    job.pop("speech_eyes", None)
+                    job.pop("eye_timeline", None)
                 else:
                     job["has_narration"] = True
                 jobs.invalidate(folder, job)
@@ -288,13 +290,16 @@ async def captions(key: str, req: Request):
 
 @app.post("/jobs/{key}/render", status_code=202)
 async def render(key: str, req: Request):
-    profile = (await payload(req)).get("profile_id")
+    body = await payload(req)
+    if "speech_eyes" in body and type(body["speech_eyes"]) is not bool:
+        raise ValueError("speech_eyes must be true or false.")
+    profile = body.get("profile_id")
     if profile is not None:
         try:
             profile = uuid.UUID(profile).hex
         except (AttributeError, TypeError, ValueError):
             raise ValueError("Invalid profile ID.") from None
-    return await run_in_threadpool(jobs.start, jobs.directory(key), profile)
+    return await run_in_threadpool(jobs.start, jobs.directory(key), profile, body.get("speech_eyes"))
 
 
 @app.get("/jobs/{key}/preview")

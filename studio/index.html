@@ -331,6 +331,11 @@
           accept="image/png,image/jpeg,video/mp4"
         />
         <p id="visualInfo" class="message"></p>
+        <div id="eyeControls" hidden>
+          <label><input type="checkbox" id="speechEyes" /> Time blinks and gaze to speech</label>
+          <p class="hint">For a steady, front-facing presenter with open eyes. Studio keeps existing blinks if it detects them.</p>
+          <p id="eyeResult" class="message" role="status"></p>
+        </div>
         <label for="narration">Recorded narration (optional)</label>
         <p class="hint">
           Choose a PCM WAV of the approved script, up to 15 seconds. Otherwise
@@ -693,6 +698,19 @@
         $("visualInfo").textContent = job.visual_type
           ? "Saved picture: " + job.visual_type + "."
           : "";
+        hide("eyeControls", job.visual_type !== "donor");
+        const eyes = $("speechEyes");
+        if (reset || eyes.dataset.visual !== job.visual || active) {
+          eyes.checked = Boolean(job.speech_eyes);
+          eyes.dataset.visual = job.visual || "";
+        }
+        eyes.disabled = working || active || editing;
+        const cues = job.eye_timeline;
+        $("eyeResult").textContent = ready && job.speech_eyes && cues
+          ? cues.applied
+            ? `Current cut · ${cues.blinks.length} blinks and ${cues.gaze.length} gaze shifts`
+            : "Kept the original eyes. The face or narration had no suitable cues."
+          : "";
         updateAudition();
         $("audioInfo").textContent = job.has_narration
           ? "Narration saved."
@@ -1023,6 +1041,7 @@
         action("renderMessage", "render", async () => {
           const profile_id = $("profile").value.trim() || job.profile_id;
           const args = job.has_narration ? {} : { profile_id };
+            if (job.visual_type === "donor") args.speech_eyes = $("speechEyes").checked;
           await request(route("/render"), "POST", args);
           lastPreview = "";
           await refresh();
