@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import destinations, jobs, voice
+from . import audition, destinations, jobs, voice
 
 
 os.umask(0o077)
@@ -198,6 +198,52 @@ async def visual(key: str, req: Request):
 @app.put("/jobs/{key}/narration")
 async def narration(key: str, req: Request):
     return await upload(key, req, False)
+
+
+@app.get("/jobs/{key}/narration")
+def saved_narration(key: str):
+    folder = jobs.directory(key)
+    name = jobs.read(folder)["narration"]
+    if not name:
+        raise HTTPException(404, "No narration saved.")
+    return FileResponse(folder / name, media_type="audio/wav")
+
+
+@app.post("/jobs/{key}/audition")
+async def choose_take(key: str, req: Request):
+    body = await payload(req)
+    source = voice.audio_path(body.get("audio_id"))
+    folder = jobs.directory(key)
+    jobs.wav_info(source)
+    name = jobs.sha(source) + ".wav"
+    with jobs.locked(folder):
+        job = jobs.read(folder)
+        if not job["approved"] or job["script"] != body.get("script"):
+            raise HTTPException(409, "Approve the matching script before selecting a take.")
+        digest = source.with_suffix(".sha256")
+        if not digest.is_file() or digest.read_text() != voice.script_digest(job["script"]):
+            raise HTTPException(409, "Generate a new take with the approved script.")
+        if job["narration"] == name:
+            return job
+        if "previous" not in body or job["narration"] != body["previous"]:
+            raise HTTPException(409, "Narration changed. Refresh before replacing it.")
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            staged = Path(temp) / name
+            shutil.copyfile(source, staged)
+            staged.replace(folder / name)
+        job.update(narration=name, has_narration=True)
+        jobs.invalidate(folder, job)
+        jobs.save(folder, job)
+        return job
+
+
+@app.post("/audio/{audio_id}/check")
+async def check_audio(audio_id: str, req: Request):
+    path = voice.audio_path(audio_id)
+    text = (await payload(req)).get("text")
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 500:
+        raise ValueError("Supply the preview script.")
+    return await run_in_threadpool(audition.check, path, text)
 
 
 @app.delete("/jobs/{key}/narration")

@@ -13,6 +13,34 @@ from .server import app
 
 
 class ApiTests(unittest.TestCase):
+    def test_audition_checks(self):
+        from .audition import compare
+        self.assertEqual(compare("It's fine.", "Its fine")["issues"], [])
+        self.assertIn("repeat", compare("Try again", "Try again try again")["issues"][0])
+        self.assertIn("missing", compare("One two three", "one three")["issues"][0])
+        self.assertIn("Expected", compare("one two", "one three")["issues"][0])
+
+    def test_audition_selection(self):
+        import wave
+        from . import voice
+        def recording(stream):
+            with wave.open(stream, "wb") as wav:
+                wav.setparams((1, 2, 16000, 0, "NONE", ""))
+                wav.writeframes(bytes(32000))
+        audio_id = voice._store("audio", ".wav", recording)
+        source = voice.audio_path(audio_id)
+        script = self.client.post(self.url + "/approve", json={}).json()["script"]
+        data = dict(audio_id=audio_id, previous=None, script=script)
+        url = self.url + "/audition"
+        self.assertEqual(self.client.post(url, json=data).status_code, 409)
+        source.with_suffix(".sha256").write_text(voice.script_digest(script))
+        self.assertEqual(self.client.post(url, json=dict(data, previous="old")).status_code, 409)
+        self.assertEqual(self.client.post(url, json=data).status_code, 200)
+        self.assertEqual(self.client.get(self.url + "/narration").content, source.read_bytes())
+        self.client.put(self.url + "/script", json={"script": "Different words"})
+        self.assertEqual(self.client.post(url, json=data).status_code, 409)
+        self.assertEqual(self.client.get(self.url + "/narration").status_code, 404)
+
     def setUp(self):
         space = tempfile.TemporaryDirectory()
         self.addCleanup(space.cleanup)

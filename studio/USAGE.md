@@ -36,3 +36,11 @@ To verify the library and review download with two recorded scripts, use the epi
 ```sh
 python studio/check_browser.py http://127.0.0.1:PORT --channel msedge --episode-only --render --visual PORTRAIT.png --narration FIRST.wav --script "First recording's words." --variant-narration SECOND.wav --variant-script "Second recording's words." --artifacts /absolute/private/review
 ```
+## Audition a voice before rendering
+
+Approve the script and open **Voice enrollment and audition**. Play the reference, enroll it with permission, then generate a speech preview. Compare takes using the selector. The local English transcript highlights possible missing, extra, repeated or changed words. Listen before deciding, especially for names and homophones.
+
+Choose **Use this take for the Reel** to save the exact WAV as narration. It must match the approved script and fit within 15 seconds. Generating another take leaves the current narration in place. Switching the saved narration invalidates any rendered preview. Audition history lasts for the current page session. The selected narration survives a reload. Changing the script clears it.
+
+The optional word check needs `faster-whisper==1.1.1` in Studio's Python environment and a local CTranslate2 Whisper base.en directory. Set `STUDIO_WHISPER_DIR` to that directory or put the files in `$STUDIO_HOME/models/whisper/base.en`. The server loads them offline on CPU. If transcription is unavailable, listen manually and select or download the recording.
+
