@@ -13,6 +13,39 @@ from .server import app
 
 
 class ApiTests(unittest.TestCase):
+    def test_source_plan(self):
+        from . import planner
+        import json
+        brief = "Try both setups. Compare the echo."
+        hooks = [dict(line=line, shot="Show the microphone.", source=1)
+                 for line in ("Hear the echo?", "Try a duvet.", "Listen closely.")]
+        body = [dict(line="Record twice.", shot="Wide view.", source=2),
+                dict(line="Listen.", shot="Show headphones.", source=999)]
+        answer = json.dumps(dict(hooks=hooks, body=body))
+        response = Mock(stdout=json.dumps(dict(message=dict(content=answer))))
+        with patch.object(planner.subprocess, "run", return_value=response):
+            options = self.client.post("/plans", json={"brief": brief}).json()["options"]
+        self.assertEqual(len(options), 3)
+        self.assertEqual(options[0][1]["evidence"], "Compare the echo.")
+        self.assertEqual(options[0][2]["evidence"], "")
+        draft = dict(brief=brief, beats=options[1], url="https://example.org/demo")
+        draft["beats"][1]["line"] = "Record both versions."
+        draft["beats"][1]["evidence"] = "Fake citation"
+        job = self.client.post("/jobs", json=draft).json()
+        self.assertFalse(job["approved"])
+        self.assertEqual(job["script"], "Try a duvet. Record both versions. Listen.")
+        self.assertEqual(job["plan"]["beats"][1]["evidence"], "")
+        url = "/jobs/" + job["id"]
+        self.assertEqual(self.client.get(url).json()["plan"]["url"], draft["url"])
+        clone = self.client.post(url + "/duplicate", json={}).json()
+        self.assertEqual(clone["plan"], job["plan"])
+        self.assertNotEqual(clone["id"], job["id"])
+        for bad in [dict(brief=" "), dict(brief="x"*4001), dict(beats=[]),
+                    dict(url="file:///etc/hosts"), dict(url="https://user:pass@example.org")]:
+            self.assertEqual(self.client.post("/jobs", json={**draft, **bad}).status_code, 422)
+        with patch.object(planner.subprocess, "run", side_effect=OSError):
+            self.assertEqual(self.client.post("/plans", json={"brief": brief}).status_code, 422)
+
     def test_audition_checks(self):
         from .audition import compare
         self.assertEqual(compare("It's fine.", "Its fine")["issues"], [])

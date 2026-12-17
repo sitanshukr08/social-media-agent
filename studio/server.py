@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import audition, destinations, jobs, voice
+from . import audition, destinations, jobs, planner, voice
 
 
 os.umask(0o077)
@@ -103,12 +103,26 @@ async def duplicate_job(key: str, req: Request):
     )
 
 
+@app.post("/plans")
+async def plan(req: Request):
+    body = await payload(req)
+    source = planner.source_text(body.get("brief"))
+    planner.attribution(body.get("url", ""))
+    options = await run_in_threadpool(planner.generate, source)
+    return {"options": options}
+
+
 @app.post("/jobs", status_code=201)
 async def create(req: Request):
     body = await payload(req)
     brief = body.get("brief")
     if not isinstance(brief, str):
         raise ValueError("Supply a text brief.")
+    if "beats" in body:
+        brief = planner.source_text(brief)
+        beats = planner.validate(body["beats"], brief)
+        plan = {"beats": beats, "url": planner.attribution(body.get("url", ""))}
+        return jobs.create(brief, body.get("title"), plan=plan)
     return jobs.create(brief, body.get("title"))
 
 

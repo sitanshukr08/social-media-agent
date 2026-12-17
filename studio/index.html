@@ -243,6 +243,12 @@
       .episode .actions {
         margin: 0;
       }
+      .beats { display:grid; gap:12px; margin:14px 0; overflow-wrap:anywhere }
+      .beat { border-left:3px solid var(--green); padding-left:14px }
+      .beat small { display:block; margin-top:6px }
+      #hooks button { text-align:left; flex:1 1 180px }
+      #hooks [aria-pressed="true"] { background:var(--ink); color:white }
+      #savedPlan { overflow-wrap:anywhere }
     </style>
   </head>
   <body>
@@ -269,13 +275,26 @@
         ><textarea
           id="brief"
           rows="3"
-          placeholder="What should the presenter say in 15 seconds?"
+          placeholder="Paste a topic, notes or source text (up to 4,000 characters)"
         ></textarea>
+        <label for="sourceUrl">Source URL for the shot list (optional)</label>
+        <input id="sourceUrl" type="text" placeholder="https://…"/>
+        <p class="hint">Plan three openings with local Qwen, or draft directly from the first sentences. Links are kept as private notes and never fetched.</p>
         <div class="actions">
-          <button class="primary" id="create">Draft script</button
+          <button class="primary" id="plan">Plan a Reel</button>
+          <button id="create">Draft script</button
           ><button id="back" hidden>Return to current Reel</button>
         </div>
         <p class="message" id="draftMessage" role="status"></p>
+        <div id="planner" hidden>
+          <h3>Choose an opening</h3>
+          <div class="actions" id="hooks"></div>
+          <p class="hint">Each opening has its own editable shot list. Check every claim against the notes. Shots are filming instructions only.</p>
+          <div class="beats" id="beatRows"></div>
+          <p id="pace" role="status"></p>
+          <button class="primary" id="usePlan">Create editable draft</button>
+          <p id="planError" class="message" role="status"></p>
+        </div>
       </section>
       <section class="section" id="jobPanel" hidden>
         <div class="heading">
@@ -283,8 +302,15 @@
           <span id="state" class="tag"></span>
         </div>
         <p id="jobBrief" class="hint"></p>
+        <details id="savedPlan" hidden>
+          <summary>Original shot list and sources</summary>
+          <p id="credit"></p>
+          <div class="beats" id="savedRows"></div>
+          <p id="changedPlan" class="hint"></p>
+        </details>
         <label for="script">Spoken script</label
         ><textarea id="script" rows="3"></textarea>
+        <p id="scriptPace" class="hint"></p>
         <div class="actions">
           <button id="save">Save draft</button
           ><button id="approve" class="primary">Approve script</button
@@ -637,6 +663,12 @@
         if (reset) {
           $("script").value = job.script || "";
           $("utterance").value = job.script || "";
+          hide("savedPlan", !job.plan);
+          if (job.plan) {
+            $("credit").textContent = job.plan.url;
+            drawBeats(job.plan.beats, false);
+          }
+          updatePace();
         }
         $("script").readOnly = locked || working || active;
         hide("edit", !locked);
@@ -784,8 +816,117 @@
         renderState(true);
         if (job.status === "rendering") poll = setTimeout(pollJob, 2000);
       }
+      let plans = [], selected = 0;
+      function pace(text, target) {
+        const words = text.match(/\S+/g)?.length || 0;
+        const seconds = words / 2.3;
+        target.textContent = words + " words · about " + seconds.toFixed(1) +
+          " s at 138 wpm" + (seconds > 15 ? " · Over 15 s. Shorten or audition first." : " · Check the actual take.");
+        target.classList.toggle("error", seconds > 15);
+      }
+      function updatePace() {
+        pace($("script").value, $("scriptPace"));
+        if (job?.plan) $("changedPlan").textContent =
+          job.plan.beats.map(b => b.line).join(" ") === $("script").value.trim()
+            ? "Estimated cuts for a 15-second Reel."
+            : "The script changed. These timings and sources refer to the initial draft.";
+      }
+      $("script").addEventListener("input", updatePace);
+      function drawBeats(beats, editable) {
+        const rows = editable ? $("beatRows") : $("savedRows");
+        const notes = editable ? $("brief").value : job.brief;
+        const numbers = text => text.match(/\d+(?:[.,]\d+)*%?/g) || [];
+        const headings = [], quotes = [];
+        function timeShots() {
+          const weights = beats.map(b => b.line.match(/\S+/g)?.length || 1);
+          const total = weights.reduce((a,b) => a+b);
+          let end = 0;
+          beats.forEach((beat, i) => {
+            const start = end;
+            end += 15 * weights[i] / total;
+            headings[i].textContent = start.toFixed(1) + "–" + end.toFixed(1) +
+              " s · " + ["Opening", "Demonstration", "Close"][i];
+            const missing = numbers(beat.line).filter(n => !numbers(notes).includes(n));
+            quotes[i].textContent = (beat.evidence ? "Source excerpt • “" + beat.evidence + "”" : "No matching excerpt. Verify this line.") +
+              (missing.length ? " Check unsourced numbers " + missing.join(", ") : "");
+          });
+          if (editable) pace(beats.map(b => b.line).join(" "), $("pace"));
+        }
+        rows.replaceChildren(...beats.map((beat, i) => {
+          const row = document.createElement("div");
+          row.className = "beat";
+          headings[i] = document.createElement("strong");
+          row.append(headings[i]);
+          for (const field of ["line", "shot"]) {
+            const label = field === "line" ? "Spoken line" : "Camera direction";
+            const el = document.createElement(editable ? "textarea" : "p");
+            if (editable) {
+              el.setAttribute("aria-label", label + " " + (i+1));
+              el.value = beat[field];
+              el.oninput = () => {
+                beat[field] = el.value;
+                if (!i && field === "line") $("hooks").children[selected].textContent = el.value || "Empty opening";
+                timeShots();
+              };
+            } else el.textContent = beat[field];
+            row.append(el);
+          }
+          quotes[i] = document.createElement("small");
+          row.append(quotes[i]);
+          if (editable && beat.evidence) {
+            const use = document.createElement("button");
+            use.textContent = "Use exact source wording";
+            use.onclick = () => {
+              const line = row.querySelector("textarea");
+              line.value = beat.evidence;
+              line.oninput();
+            };
+            row.append(use);
+          }
+          return row;
+        }));
+        timeShots();
+      }
+      function clearPlans() {
+        plans = [];
+        hide("planner", true);
+        message("planError");
+      }
+      $("brief").addEventListener("input", clearPlans);
+      $("plan").onclick = () => action("draftMessage", "plan", async () => {
+        const brief = $("brief").value;
+        message("draftMessage", "Writing three options locally…");
+        const result = await request("/plans", "POST", {brief, url: $("sourceUrl").value});
+        if ($("brief").value !== brief || $("draftPanel").hidden) {
+          message("draftMessage", "Notes changed. Plan again.");
+          return;
+        }
+        plans = result.options;
+        $("hooks").replaceChildren(...plans.map((beats, i) => {
+          const button = document.createElement("button");
+          button.textContent = beats[0].line;
+          button.onclick = () => {
+            selected = i;
+            for (const item of $("hooks").children) item.setAttribute("aria-pressed", item === button);
+            drawBeats(beats, true);
+          };
+          return button;
+        }));
+        message("draftMessage");
+        hide("planner", false);
+        $("hooks").firstChild.click();
+      });
+      $("usePlan").onclick = () => action("planError", "usePlan", async () => {
+        setJob(await request("/jobs", "POST", {
+          brief: $("brief").value, title: $("newTitle").value.trim(),
+          beats: plans[selected], url: $("sourceUrl").value,
+        }));
+        $("savedPlan").open = true;
+        $("script").focus();
+      });
       $("create").onclick = () =>
         action("draftMessage", "create", async () => {
+          if ($("sourceUrl").value.trim()) throw Error("Use Plan a Reel to save attribution, or clear the URL for a direct draft.");
           const brief = $("brief").value.trim();
           if (!brief) throw Error("Enter a creative brief.");
           setJob(
@@ -807,6 +948,8 @@
         hide("draftPanel", false);
         hide("back", false);
         $("brief").value = $("newTitle").value = "";
+        $("sourceUrl").value = "";
+        clearPlans();
         $("brief").focus();
       };
       $("back").onclick = () => {

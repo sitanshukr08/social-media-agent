@@ -18,6 +18,7 @@ import wave
 
 
 from .paths import home
+from . import planner
 
 
 def directory(key):
@@ -109,8 +110,10 @@ def episode_title(brief, title=None):
     return " ".join(title.split())
 
 
-def create(brief, title=None):
+def create(brief, title=None, *, plan=None):
     job = new_draft(brief, title)
+    if plan:
+        job.update(plan=plan, script=planner.script(plan["beats"]))
     folder = home() / "jobs" / job["id"]
     folder.mkdir(mode=0o700, parents=True)
     save(folder, job)
@@ -155,6 +158,8 @@ def duplicate(folder, title=None):
         )
         draft = new_draft(source["brief"], variant_title)
         draft["script"] = source["script"]
+        if "plan" in source:
+            draft["plan"] = source["plan"]
         with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
             staged = Path(tmp) / draft["id"]
             staged.mkdir(mode=0o700)
