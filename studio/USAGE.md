@@ -44,6 +44,7 @@ Approve the script and open **Voice enrollment and audition**. Play the referenc
 Choose **Use this take for the Reel** to save the exact WAV as narration. It must match the approved script and fit within 15 seconds. Generating another take leaves the current narration in place. Switching the saved narration invalidates any rendered preview. Audition history lasts for the current page session. The selected narration survives a reload. Changing the script clears it.
 
 The optional word check needs `faster-whisper==1.1.1` in Studio's Python environment and a local CTranslate2 Whisper base.en directory. Set `STUDIO_WHISPER_DIR` to that directory or put the files in `$STUDIO_HOME/models/whisper/base.en`. The server loads them offline on CPU. If transcription is unavailable, listen manually and select or download the recording.
+
 ## Plan a Reel from notes
 
 Start Ollama locally, install the model with `ollama pull qwen2.5:7b`, and
@@ -56,7 +57,9 @@ works without Ollama.
 1. Open **New Reel**, add a title and paste up to 4,000 characters. Include the
    action, outcome and limitations. A topic alone gives the model little evidence.
 2. Choose **Plan a Reel**. Compare three openings and edit each option independently.
-   Check the excerpts against the full brief. The model picks the references.
+   For 3–5 sentences up to 36 words and 360 characters, one option retains
+   the supplied sentences in order. Check the other suggestions against
+   the full brief. The model picks their references and all camera directions.
    A matching quotation does not prove the generated line follows from it.
    Use **Use exact source wording** for a verbatim line. Check numbers and caveats.
 3. The shot list divides 15 seconds by word count. The estimate uses 138 words

@@ -13,6 +13,15 @@ from .server import app
 
 
 class ApiTests(unittest.TestCase):
+    def test_short_source_keeps_qualifier(self):
+        from . import planner
+        source = "Noon sun. Damp soil.\nMoved to shade. One pot only."
+        plans = [[dict(line=str(i)) for _ in range(3)] for i in range(3)]
+        planner.anchor_short_notes(plans, ["Noon sun.", "Damp soil.", "Moved to shade.",
+                                            "One pot only."], source)
+        self.assertEqual(plans[1][2]["evidence"], "Moved to shade. One pot only.")
+        self.assertEqual(plans[0][0]["line"], "0")
+
     def test_source_plan(self):
         from . import planner
         import json

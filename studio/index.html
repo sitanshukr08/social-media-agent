@@ -865,7 +865,7 @@
               el.value = beat[field];
               el.oninput = () => {
                 beat[field] = el.value;
-                if (!i && field === "line") $("hooks").children[selected].textContent = el.value || "Empty opening";
+                if (field === "line") $("hooks").children[selected].textContent = beats[0].line || "Empty opening";
                 timeShots();
               };
             } else el.textContent = beat[field];
@@ -904,7 +904,8 @@
         plans = result.options;
         $("hooks").replaceChildren(...plans.map((beats, i) => {
           const button = document.createElement("button");
-          button.textContent = beats[0].line;
+          const exact = beats.every(b => b.line === b.evidence);
+          button.textContent = (exact ? "Source wording · " : "") + beats[0].line;
           button.onclick = () => {
             selected = i;
             for (const item of $("hooks").children) item.setAttribute("aria-pressed", item === button);
