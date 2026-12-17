@@ -1066,6 +1066,12 @@
         renderState();
       };
       const takes = new Map();
+      const auditionPlayers = ["refPlayer", "savedPlayer", "sample"].map($);
+      for (const player of auditionPlayers)
+        player.addEventListener("play", () => {
+          for (const other of auditionPlayers)
+            if (other !== player) other.pause();
+        });
       function auditionKey() {
         return startingDraft || !job ? "preview" : job.id;
       }
@@ -1085,6 +1091,7 @@
         const list = $("takeList");
         const history = takes.get(key) || [];
         if (list.dataset.job !== key || list.length !== history.length) {
+          if (list.dataset.job !== key) message("voiceMessage");
           list.dataset.job = key;
           list.replaceChildren(...history.map((take, i) =>
             new Option("Take " + (i + 1) + " · " + take.duration.toFixed(1) + " s", i)));

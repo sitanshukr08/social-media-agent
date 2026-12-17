@@ -19,6 +19,10 @@ class ApiTests(unittest.TestCase):
         self.assertIn("repeat", compare("Try again", "Try again try again")["issues"][0])
         self.assertIn("missing", compare("One two three", "one three")["issues"][0])
         self.assertIn("Expected", compare("one two", "one three")["issues"][0])
+        with patch("studio.audition._recognizer", side_effect=ImportError):
+            from .audition import check
+            with self.assertLogs(level="ERROR"):
+                self.assertEqual(check("unused.wav", "one"), {"unavailable": True})
 
     def test_audition_selection(self):
         import wave
