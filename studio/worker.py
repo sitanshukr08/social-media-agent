@@ -56,7 +56,7 @@ def burn(base, captions, target, temp):
             "-preset",
             "veryfast",
             "-crf",
-            "20",
+            "16",
             "-c:a",
             "copy",
             "-movflags",
@@ -138,17 +138,23 @@ def produce(folder):
 
             avatar.render(folder / job["visual"], audio, path)
 
+        # A caption-only revision must reuse the original approved performance.
+        legacy = fingerprint("avatar-v1", job["visual"], jobs.sha(audio))
+        avatar_key = legacy
+        if (job["visual"].endswith(".mp4")
+                and job["checkpoints"].get("avatar", {}).get("key") != legacy):
+            avatar_key = fingerprint("avatar-lips-v2", job["visual"], jobs.sha(audio))
         picture = stage(
             "avatar",
-            fingerprint("avatar-v1", job["visual"], jobs.sha(audio)),
+            avatar_key,
             ".mp4",
             animate,
         )
         base = stage(
             "vertical",
-            fingerprint("vertical-v1", jobs.sha(picture), jobs.sha(audio)),
+            fingerprint("vertical-crf14", jobs.sha(picture), jobs.sha(audio)),
             ".mp4",
-            lambda path: vertical_export(picture, audio, path),
+            lambda path: vertical_export(picture, audio, path, crf=14),
         )
         if job["auto_captions"]:
             job["captions"] = propose_cues(job["script"], seconds)

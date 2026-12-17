@@ -135,6 +135,32 @@ def single_face(primary, refined, rgb, index):
     return faces[0]
 
 
+def mouth_alpha(points, width, height):
+    """Keep the moving lips opaque and feather into the same donor frame."""
+    import numpy as np
+
+    left, right = points[[61, 291]]
+    axis = right - left
+    span = float(np.linalg.norm(axis))
+    if not np.isfinite(span) or span < 1:
+        raise ValueError("Cannot locate both lip corners in the donor.")
+    horizontal = axis / span
+    vertical = np.array([-horizontal[1], horizontal[0]])
+    # Leave room for open vowels even if the reference mouth is closed.
+    scale = max(span, width * .31)
+    center = (left + right) / 2 + vertical * (.075 * scale)
+    lips = points[[0, 17, 13, 14]] - center
+    half_height = max(.35 * scale, np.abs(lips @ vertical).max() + .08 * scale)
+    y, x = np.ogrid[:height, :width]
+    x = x.astype(np.float32) - float(center[0])
+    y = y.astype(np.float32) - float(center[1])
+    across = (x * float(horizontal[0]) + y * float(horizontal[1])) / (.56 * scale)
+    down = (x * float(vertical[0]) + y * float(vertical[1])) / half_height
+    radius = np.sqrt(across * across + down * down)
+    edge = np.clip((1.32 - radius) / .32, 0, 1)
+    return edge * edge * (3 - 2 * edge)
+
+
 def moving(visual, audio, output, models, conditioning_delay_frames=0):
     import cv2
     import numpy as np
@@ -191,15 +217,13 @@ def moving(visual, audio, output, models, conditioning_delay_frames=0):
                     crop = cv2.resize(frame[y:Y,x:X],(256,256),interpolation=cv2.INTER_LANCZOS4)
                     latents.append(vae.get_latents_for_unet(crop))
                     frames.append(frame)
-                    boxes.append((x,y,X,Y))
+                    boxes.append((x,y,X,Y,points - [x,y]))
                 pred = net.model(torch.cat(latents).half(),torch.tensor([0],device="cuda"),
                     encoder_hidden_states=pe(batch.half().cuda())).sample
-                for frame,(x,y,X,Y),face in zip(frames,boxes,vae.decode_latents(pred)):
+                for frame,(x,y,X,Y,points),face in zip(frames,boxes,vae.decode_latents(pred)):
                     width,height = X-x,Y-y
                     face = cv2.resize(face.astype(np.float32),(width,height))
-                    mask = np.zeros((height,width),np.uint8)
-                    cv2.ellipse(mask,(width//2,round(height*.74)),(round(width*.45),round(height*.25)),0,0,360,255,-1)
-                    alpha = cv2.GaussianBlur(mask,(15,15),0).astype(np.float32)/255
+                    alpha = mouth_alpha(points, width, height)
                     roi = frame[y:Y,x:X]
                     ring = (alpha>.05)&(alpha<.35)
                     if ring.any():
