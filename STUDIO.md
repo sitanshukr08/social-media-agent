@@ -1,6 +1,8 @@
 # Run the private production studio
 
-The studio turns a supplied brief into a script you can edit, then makes one 15-second vertical cut. You can record the approved words yourself or synthesize them from an authorized reference. A portrait drives SoulX-FlashHead-Lite. An independent, continuous donor shot drives MuseTalk. Both routes produce actual audio-conditioned video.
+The studio turns a supplied brief into a script you can edit, then makes a vertical cut up to 15 seconds long. You can record the approved words yourself or synthesize them from an authorized reference. A portrait drives SoulX-FlashHead-Lite. An independent, continuous donor shot drives MuseTalk. Both routes produce actual audio-conditioned video.
+
+See [stock narration and automatic finishing](docs/finishing.md) for optional local voices, sentence timing, dental corrections, ending treatment and trimmed motion exports.
 
 ## Install and start
 
@@ -27,7 +29,7 @@ Open [the studio](http://127.0.0.1:8767/). Set `STUDIO_PORT` to another unused p
 
 1. Open an existing episode from the library, duplicate one to make a variant, or enter a title and factual brief for a new episode. The offline draft uses opening sentences that fit a 32-word target. Edit those words into the intended narration, then approve the script.
 2. Add a PNG/JPEG portrait or an MP4 with at least 15 continuous seconds showing one clear face. Select a portrait or donor independent of any performance held out for evaluation. The moving donor supplies the filmed head and body performance. The model resynthesizes the mouth.
-3. Upload a WAV of the approved words, or select a locally enrolled voice profile. Uploaded narration takes priority. The export preserves its timing from time zero and adds silence to 15 seconds. A longer reading requires a shorter cut.
+3. Upload a WAV of the approved words, choose a stock take, or select a locally enrolled voice profile. Uploaded narration takes priority. The default export preserves its timing from time zero and adds silence to 15 seconds. A longer reading requires a shorter cut.
 4. Render, listen and inspect the preview. Captions initially divide the script into short groups timed in proportion to word count over the supplied WAV. These are editable draft timings. Change wording or times and export again. The app reuses the saved speech, animated picture and vertical base.
 5. Approve the reviewed cut for handoff. The receipt binds to the SHA-256 of its MP4. Editing the script, media or captions clears approval. This action stays on this machine. Provider-specific preview, approval and submission are separate actions when the companion publishing package is installed and an account is connected.
 

@@ -140,6 +140,7 @@ async def edit_script(key: str, req: Request):
     with jobs.locked(folder):
         job = jobs.read(folder)
         if script.strip() != job["script"]:
+            job.pop("stock_take", None)
             job.update(
                 script=script.strip(),
                 approved=False,
@@ -199,7 +200,10 @@ async def upload(key, req, visual):
                     job["visual_type"] = "donor" if ext == ".mp4" else "portrait"
                     job.pop("speech_eyes", None)
                     job.pop("eye_timeline", None)
+                    job.pop("finish", None)
+                    job.pop("finish_report", None)
                 else:
+                    job.pop("stock_take", None)
                     job["has_narration"] = True
                 jobs.invalidate(folder, job)
                 jobs.save(folder, job)
@@ -225,6 +229,28 @@ def saved_narration(key: str):
     return FileResponse(folder / name, media_type="audio/wav")
 
 
+@app.get("/stock-voices")
+def stock_voices():
+    from . import stock
+
+    return {"voices": stock.SPEAKERS if stock.settings() else []}
+
+
+@app.post("/jobs/{key}/stock-take", status_code=201)
+async def stock_take(key: str, req: Request):
+    from . import stock
+
+    body = await payload(req)
+    job = jobs.read(jobs.directory(key))
+    if not job["approved"] or job["script"] != body.get("script"):
+        raise HTTPException(
+            409, "Approve the matching script before generating speech."
+        )
+    return await run_in_threadpool(
+        stock.synthesize, job["script"], body.get("speaker"), body.get("style")
+    )
+
+
 @app.post("/jobs/{key}/audition")
 async def choose_take(key: str, req: Request):
     body = await payload(req)
@@ -239,7 +265,16 @@ async def choose_take(key: str, req: Request):
         digest = source.with_suffix(".sha256")
         if not digest.is_file() or digest.read_text() != voice.script_digest(job["script"]):
             raise HTTPException(409, "Generate a new take with the approved script.")
-        if job["narration"] == name:
+        timed = body.get("use_timing", False)
+        if type(timed) is not bool:
+            raise ValueError("use_timing must be true or false.")
+        if timed:
+            cue_path = source.with_suffix(".cues.json")
+            if not cue_path.is_file():
+                raise ValueError("This take has no generated timing.")
+            cues = json.loads(cue_path.read_text())
+            jobs.check_captions(cues)
+        if job["narration"] == name and (not timed or job["captions"] == cues):
             return job
         if "previous" not in body or job["narration"] != body["previous"]:
             raise HTTPException(409, "Narration changed. Refresh before replacing it.")
@@ -248,6 +283,13 @@ async def choose_take(key: str, req: Request):
             shutil.copyfile(source, staged)
             staged.replace(folder / name)
         job.update(narration=name, has_narration=True)
+        stock_file = source.with_suffix(".stock.json")
+        if stock_file.is_file():
+            job["stock_take"] = json.loads(stock_file.read_text())
+        else:
+            job.pop("stock_take", None)
+        if timed:
+            job.update(captions=cues, auto_captions=False)
         jobs.invalidate(folder, job)
         jobs.save(folder, job)
         return job
@@ -269,6 +311,7 @@ def clear_narration(key: str):
         job = jobs.read(folder)
         if job["narration"]:
             job.update(narration=None, has_narration=False)
+            job.pop("stock_take", None)
             jobs.invalidate(folder, job)
             jobs.save(folder, job)
         return job
@@ -291,15 +334,18 @@ async def captions(key: str, req: Request):
 @app.post("/jobs/{key}/render", status_code=202)
 async def render(key: str, req: Request):
     body = await payload(req)
-    if "speech_eyes" in body and type(body["speech_eyes"]) is not bool:
-        raise ValueError("speech_eyes must be true or false.")
+    for option in ("speech_eyes", "finish"):
+        if option in body and type(body[option]) is not bool:
+            raise ValueError(f"{option} must be true or false.")
     profile = body.get("profile_id")
     if profile is not None:
         try:
             profile = uuid.UUID(profile).hex
         except (AttributeError, TypeError, ValueError):
             raise ValueError("Invalid profile ID.") from None
-    return await run_in_threadpool(jobs.start, jobs.directory(key), profile, body.get("speech_eyes"))
+    return await run_in_threadpool(
+        jobs.start, jobs.directory(key), profile, body.get("speech_eyes"), body.get("finish")
+    )
 
 
 @app.get("/jobs/{key}/preview")

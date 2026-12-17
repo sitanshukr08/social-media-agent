@@ -12,7 +12,7 @@ EYES = (
 
 
 def timeline(wav):
-    """Pause-led blinks and restrained gaze beats from the actual PCM, in seconds."""
+    """Find longer breaks within speech. Preserve the original gaze throughout."""
     with wave.open(str(wav), "rb") as stream:
         rate = stream.getframerate()
         if stream.getsampwidth() != 2 or stream.getnchannels() not in (1, 2):
@@ -36,31 +36,20 @@ def timeline(wav):
     phrases = [(int(p[0]), int(p[-1])) for p in np.split(active, cuts) if len(p) >= 12]
     if not phrases:
         return events
-    # Prefer longer interior breaks. A sentence end can add a final settling blink.
-    gaps = [(min(50, b - a), a, b) for (_, a), (b, _) in zip(phrases, phrases[1:])]
-    end = phrases[-1][1]
-    if len(env) - end >= 34:
-        gaps.append((12, end, len(env)))
-    for _, a, b in sorted(gaps, key=lambda g: -g[0]):
-        center = (a + min(11, (b - a) // 2)) / 100
-        if center >= 0.7 and all(
-            abs(time - center) >= 3.1 for time in events["blinks"]
+    # Respect sustained eye contact. Ignore short breaths and trailing padding.
+    # Keep the gaze field for older jobs and readers of the timeline schema.
+    gaps = [
+        (min(60, b - a), a)
+        for (_, a), (b, _) in zip(phrases, phrases[1:])
+        if b - a >= 28
+    ]
+    for _, a in sorted(gaps, key=lambda g: -g[0]):
+        center = (a + 11) / 100
+        if center >= 1.5 and all(
+            abs(time - center) >= 4.5 for time in events["blinks"]
         ):
             events["blinks"].append(center)
     events["blinks"].sort()
-    stress = np.convolve(env, np.ones(11) / 11, mode="same")
-    for a, b in phrases:
-        if b - a < 60:
-            continue
-        i = a + 12 + int(np.argmax(stress[a + 12 : b - 20]))
-        if events["gaze"] and i / 100 - events["gaze"][-1][0] < 1.8:
-            continue
-        if min((abs(i / 100 - time) for time in events["blinks"]), default=1) < 0.4:
-            continue
-        sign = 1 if len(events["gaze"]) % 2 == 0 else -1
-        events["gaze"].append(
-            [i / 100, sign * round(float(np.clip(stress[i] / (2 * peak), 0.48, 1)), 3)]
-        )
     return events
 
 
@@ -108,75 +97,93 @@ def smooth(x):
 
 
 def animate(frame, points, time, events):
-    """Edit only local eye pixels in place, after mouth compositing."""
+    """Advance the upper lid over the eye without dragging the crease or iris."""
     import cv2
 
     close = max(
         (
-            smooth(1 - abs(time - t) / (0.095 if time < t else 0.178))
+            smooth(1 - abs(time - t) / (0.095 if time < t else 0.155))
             for t in events["blinks"]
         ),
         default=0,
     )
-    gaze = sum(
-        scale * smooth((time - t + 0.09) / 0.095) * smooth((t + 0.47 - time) / 0.16)
-        for t, scale in events["gaze"]
-    )
-    if not close and not gaze:
+    if close < 0.025:
         return
     for ids in EYES:
         path = points[list(ids)]
         w = path[8, 0] - path[0, 0]
-        start = np.floor(path.min(0) - w * np.array([0.11, 0.40])).astype(int)
+        # Each lid follows the canthi (eye corners), not a stretched lash contour.
+        start = np.floor(path.min(0) - w * np.array([0.15, 0.33])).astype(int)
         x0, y0 = start
-        x1, y1 = np.ceil(path.max(0) + w * np.array([0.11, 0.14])).astype(int)
+        x1, y1 = np.ceil(path.max(0) + w * np.array([0.15, 0.14])).astype(int)
         roi = frame[y0:y1, x0:x1]
         y, x = np.indices(roi.shape[:2], dtype=np.float32)
         path = path - start
         top = np.interp(x, *path[:9].T)
         bot = np.interp(x, *path[[0, 15, 14, 13, 12, 11, 10, 9, 8]].T)
-        gap = np.maximum(0, bot - top)
-        mask = (
-            smooth((y - top) / (0.06 * w))
-            * smooth((bot - y) / (0.05 * w))
-            * smooth(gap / (0.14 * w))
+        u = (x - path[0, 0]) / w
+        chord = path[0, 1] + u * (path[8, 1] - path[0, 1])
+        seal = chord + w * 0.087 * 4 * u * (1 - u)
+        feather = smooth((0.635 - abs(u - 0.5)) / 0.15)
+        lid = top + close * (seal - top)
+        lower = bot + close * (seal - bot)
+        d = (y - lid) / w
+
+        def sample(field):
+            return cv2.remap(
+                roi,
+                x,
+                field.astype("f"),
+                cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_REFLECT_101,
+            ).astype(float)
+
+        beneath = sample(
+            y
+            + (bot - lower)
+            * smooth((bot + 0.14 * w - y) / (0.14 * w + np.maximum(0, bot - lower)))
         )
-        sx = x - gaze * w * 0.021 * mask
-        sy = y - abs(gaze) * w * 0.007 * mask
-        iris = cv2.remap(roi, sx.astype("f"), sy.astype("f"), cv2.INTER_LINEAR)
-        if not close:
-            roi[:] = iris
-            continue
-        # Preserve the lash edge, spreading the lid displacement into the crease.
-        taper = smooth(gap / (0.12 * w))
-        top -= 0.029 * w * taper
-        bot += 0.008 * w * taper
-        travel = min(1.05, close * 1.18) * cv2.GaussianBlur(
-            bot - top, (0, 1), 0.071 * w
+        # Low-frequency upper-lid tone and bounded local texture stay separate.
+        skin = sample(top - w * 0.184 + 0.20 * (y - lid))
+        tone = cv2.GaussianBlur(skin, (0, 0), w * 0.071)
+        skin = 0.12 * skin + 0.88 * tone
+        # Keep reflected grain faint so the brow cannot print through the lid.
+        detail = sample(y - 0.28 * w)
+        detail = np.flip(detail, axis=1)
+        high = detail - cv2.GaussianBlur(detail, (0, 0), 0.016 * w)
+        skin += np.clip(high, -4, 4) * 0.57
+        ridge = np.exp(-(((d + 0.018) / 0.056) ** 2))
+        crease = np.exp(-(((y - top + 0.126 * w) / (0.050 * w)) ** 2))
+        skin *= (
+            0.986
+            - 0.105 * ridge
+            - 0.074 * crease
+            + 0.052 * np.exp(-(((d + 0.13) / 0.093) ** 2))
+        )[..., None]
+        # The upper lashes turn down, leaving the crease above them in place.
+        lash = sample(top - 0.033 * w - np.maximum(0, y - lid) * 1.16)
+        weight = np.exp(-(((d - 0.015) / 0.045) ** 2))
+        shade = np.minimum(skin, lash)
+        blade = skin + (shade - skin) * weight[..., None]
+        edge = smooth((0.025 + 0.08 * close - d) / (0.04))
+        cover = smooth((y - top + 0.31 * w) / (0.163 * w))
+        rise = smooth((y - lower + 0.023 * w) / (0.046 * w))
+        iris = roi + (beneath - roi) * rise[..., None]
+        edge = np.maximum(
+            smooth((0.011 - d) / 0.016),
+            edge * smooth(close) * smooth((0.11 - d) / 0.055),
         )
-        drop, lift = travel * 0.82, travel * 0.18
-        edge = top + drop
-        spread = cv2.GaussianBlur(drop, (0, 1), 0.08 * w)
-        broad = smooth((edge - y) / (0.07 * w))
-        upper = y - (drop * (1 - broad) + spread * broad) * smooth(
-            (y - top + 0.36 * w) / (0.30 * w + drop)
+        blade = np.where((d > 0)[..., None], np.minimum(iris, blade), blade)
+        blended = iris + (blade - iris) * (cover * edge)[..., None]
+        border = np.minimum(
+            np.minimum(x, x.shape[1] - 1 - x), np.minimum(y, y.shape[0] - 1 - y)
         )
-        upper -= (
-            0.43
-            * close
-            * np.maximum(0, edge - y)
-            * smooth((y - edge + 0.16 * w) / (0.10 * w))
+        mask = feather * smooth(close / 0.36) * smooth(border / (0.052 * w))
+        roi[:] = (
+            np.clip(roi + (blended - roi) * mask[..., None], 0, 255)
+            .round()
+            .astype("uint8")
         )
-        lower = y + lift * smooth((bot + 0.12 * w - y) / (0.12 * w + lift))
-        above = cv2.remap(roi, x, upper.astype("f"), cv2.INTER_CUBIC)
-        below = cv2.remap(roi, x, lower.astype("f"), cv2.INTER_CUBIC)
-        bottom_mix = smooth((y - bot + lift + 0.014 * w) / (0.035 * w))[..., None]
-        top_mix = smooth((edge + 0.025 * w - y) / (0.035 * w))[..., None]
-        merged = iris * (1 - bottom_mix) + below * bottom_mix
-        blend = merged * (1 - top_mix) + above * top_mix
-        # Taper the deformation to zero before each lateral patch edge.
-        feather = smooth(np.minimum(x, roi.shape[1] - 1 - x) / (0.1 * w))[..., None]
-        roi[:] = np.rint(roi + (blend - roi) * feather).astype("uint8")
 
 
 def prepare(decode, width, height, count):

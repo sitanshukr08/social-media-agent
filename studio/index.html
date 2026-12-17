@@ -332,14 +332,17 @@
         />
         <p id="visualInfo" class="message"></p>
         <div id="eyeControls" hidden>
-          <label><input type="checkbox" id="speechEyes" /> Time blinks and gaze to speech</label>
-          <p class="hint">For a steady, front-facing presenter with open eyes. Studio keeps existing blinks if it detects them.</p>
+          <label><input type="checkbox" id="speechEyes" /> Blink during longer pauses</label>
+          <p class="hint">For a steady, front-facing presenter with open eyes. Keeps the original gaze and skips clips with detected blinks.</p>
           <p id="eyeResult" class="message" role="status"></p>
+          <label><input type="checkbox" id="finish" /> Finish the Reel automatically</label>
+          <p class="hint">For a single speaker and dry narration. Stabilizes visible teeth, softens bass surges at phrase endings and trims trailing silence. Uses the source mouth at rest only when safe.</p>
+          <p id="finishResult" class="message" role="status"></p>
         </div>
         <label for="narration">Recorded narration (optional)</label>
         <p class="hint">
           Choose a PCM WAV of the approved script, up to 15 seconds. Otherwise
-          use an enrolled voice below.
+          audition a local voice below.
         </p>
         <input id="narration" type="file" accept=".wav,audio/wav" />
         <p id="audioInfo" class="message"></p>
@@ -348,6 +351,20 @@
       </section>
       <details class="section" id="voicePanel">
         <summary>Voice enrollment and audition</summary>
+        <div id="stockPanel" hidden>
+          <label for="stockSpeaker">Stock narrator</label>
+          <select id="stockSpeaker"></select>
+          <label for="stockStyle">Delivery</label>
+          <select id="stockStyle">
+            <option value="warm">Warm</option>
+            <option value="clear">Clear</option>
+          </select>
+          <div class="actions">
+            <button id="stockTake">Read approved script</button>
+          </div>
+          <p class="hint">Local Pocket TTS · Choose a take below to use its audio and replace caption timings. No voice enrollment required.</p>
+          <p class="hint">Cosette uses Expresso (CC BY-NC 4.0, noncommercial). Fantine uses VCTK (CC BY 4.0). Check <a href="https://huggingface.co/kyutai/tts-voices" target="_blank" rel="noreferrer">source credits</a> before distribution.</p>
+        </div>
         <label for="ref">Voice reference</label>
         <p class="hint">
           Upload or record 3–30 seconds of clear speech from one speaker.
@@ -403,7 +420,7 @@
       <section class="section" id="previewPanel" hidden>
         <div class="heading">
           <h2>Private preview</h2>
-          <span>15 seconds · 9:16</span>
+          <span id="cutDuration">Up to 15 seconds · 9:16</span>
         </div>
         <p id="renderHelp" class="hint"></p>
         <button class="primary" id="render">Render Reel</button
@@ -700,11 +717,21 @@
           : "";
         hide("eyeControls", job.visual_type !== "donor");
         const eyes = $("speechEyes");
+        const finish = $("finish");
         if (reset || eyes.dataset.visual !== job.visual || active) {
           eyes.checked = Boolean(job.speech_eyes);
+          finish.checked = Boolean(job.finish);
           eyes.dataset.visual = job.visual || "";
         }
         eyes.disabled = working || active || editing;
+        finish.disabled = eyes.disabled;
+        const result = ready && job.finish && job.finish_report;
+        $("finishResult").textContent = result
+          ? [result.dental_frames + " frames with tooth corrections",
+             result.rest_start == null ? "source rest skipped" : "mouth settled after " + result.rest_start.toFixed(2) + " s",
+             result.treated_ends.length + " audio adjustments"].join(" · ")
+          : "";
+        $("cutDuration").textContent = (result ? (result.frames / 30).toFixed(1) : ready ? "15" : "Up to 15") + " seconds · 9:16";
         const cues = job.eye_timeline;
         $("eyeResult").textContent = ready && job.speech_eyes && cues
           ? cues.applied
@@ -713,11 +740,13 @@
           : "";
         updateAudition();
         $("audioInfo").textContent = job.has_narration
-          ? "Narration saved."
+          ? "Narration saved." + (job.stock_take ? " Pocket TTS · " + job.stock_take.speaker + " · " + job.stock_take.style : "")
           : "";
         hide("removeNarration", !job.has_narration);
         const voiceId = $("profile").value.trim() || job.profile_id;
-        $("renderHelp").textContent = job.has_narration
+        $("renderHelp").textContent = job.visual_type === "donor" && finish.checked && (job.has_narration || voiceId)
+          ? "Finishing affects the export only. Your original take stays available for comparison."
+          : job.has_narration
           ? "The Reel will use the saved narration exactly as heard."
           : voiceId
             ? "The Reel will use your voice profile."
@@ -1037,11 +1066,15 @@
           await refresh();
           message("mediaMessage", "Recorded narration removed from this Reel.");
         });
+      $("finish").onchange = () => renderState();
       $("render").onclick = () =>
         action("renderMessage", "render", async () => {
           const profile_id = $("profile").value.trim() || job.profile_id;
           const args = job.has_narration ? {} : { profile_id };
-            if (job.visual_type === "donor") args.speech_eyes = $("speechEyes").checked;
+            if (job.visual_type === "donor") {
+              args.speech_eyes = $("speechEyes").checked;
+              args.finish = $("finish").checked;
+            }
           await request(route("/render"), "POST", args);
           lastPreview = "";
           await refresh();
@@ -1238,6 +1271,10 @@
       function auditionKey() {
         return startingDraft || !job ? "preview" : job.id;
       }
+      request("/stock-voices").then(({ voices }) => {
+        $("stockSpeaker").replaceChildren(...voices.map(v => new Option(v[0].toUpperCase() + v.slice(1), v)));
+        updateAudition();
+      }).catch(() => hide("stockPanel", true));
       function updateAudition() {
         const key = auditionKey();
         const saved = key !== "preview" && job.has_narration;
@@ -1250,6 +1287,8 @@
           else player.removeAttribute("src");
         }
         const approved = key !== "preview" && job.approved && !editing;
+        hide("stockPanel", !approved || !$("stockSpeaker").length);
+        $("stockTake").disabled = working || !approved || job?.status === "rendering";
         hide("matchScript", !approved);
         const list = $("takeList");
         const history = takes.get(key) || [];
@@ -1257,7 +1296,7 @@
           if (list.dataset.job !== key) message("voiceMessage");
           list.dataset.job = key;
           list.replaceChildren(...history.map((take, i) =>
-            new Option("Take " + (i + 1) + " · " + take.duration.toFixed(1) + " s", i)));
+            new Option("Take " + (i + 1) + (take.timed ? " · " + take.speaker + " · " + take.style : "") + " · " + take.duration.toFixed(1) + " s", i)));
           list.selectedIndex = history.length - 1;
         }
         const take = history[list.selectedIndex];
@@ -1273,6 +1312,7 @@
         if ($("sample").getAttribute("src") !== take.url)
           $("sample").src = $("wavLink").href = take.url;
         $("takeText").textContent = take.text;
+        $("chooseTake").textContent = take.timed ? "Use take and replace captions" : "Use this take for the Reel";
         const check = take.check;
         message("heard", check?.transcript ? "Local transcript · " + check.transcript : "");
         const warning = take.duration > 15 ? "Over 15 seconds. Shorten the script and retry."
@@ -1291,10 +1331,30 @@
         action("voiceMessage", "chooseTake", async () => {
           const take = takes.get(job.id)[$("takeList").selectedIndex];
           await request(route("/audition"), "POST", {
-            audio_id: take.audio_id, script: take.text, previous: job.narration,
+            audio_id: take.audio_id, script: take.text, previous: job.narration, use_timing: !!take.timed,
           });
-          await refresh();
+          await refresh(!!take.timed);
           message("voiceMessage", "Take saved. Generating another preview keeps this recording in the Reel.");
+        });
+      async function addTake(key, result, text) {
+        const take = { ...result, text };
+        if (!takes.has(key)) takes.set(key, []);
+        takes.get(key).push(take);
+        updateAudition();
+        message("voiceMessage", "Preview ready.");
+        take.check = await request(result.url + "/check", "POST", { text })
+          .catch(() => ({ unavailable: true }));
+        updateAudition();
+      }
+      $("stockTake").onclick = () =>
+        action("voiceMessage", "stockTake", async () => {
+          const key = auditionKey(), text = job.script;
+          message("voiceMessage", "Reading the approved script locally…");
+          const result = await request(route("/stock-take"), "POST", {
+            script: text, speaker: $("stockSpeaker").value, style: $("stockStyle").value,
+          });
+          await addTake(key, result, text);
+          $("sample").scrollIntoView({ block: "center" });
         });
       $("synthesize").onclick = () =>
         action("voiceMessage", "synthesize", async () => {
@@ -1308,14 +1368,7 @@
             profile_id,
             text,
           });
-          const take = { ...result, text };
-          if (!takes.has(key)) takes.set(key, []);
-          takes.get(key).push(take);
-          updateAudition();
-          message("voiceMessage", "Preview ready.");
-          take.check = await request(result.url + "/check", "POST", { text })
-            .catch(() => ({ unavailable: true }));
-          updateAudition();
+          await addTake(key, result, text);
         });
       let destinationKey = "",
         receipt = null,

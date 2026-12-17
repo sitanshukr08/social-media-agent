@@ -75,14 +75,16 @@ Check several mouth contacts, compare freckles against the source, and step
 through blinks. A change to overall output dimensions cannot restore skin
 texture lost within the model crop.
 
-## Speech-driven blinks and gaze
+## Blinks during speech pauses
 
-For a steady MP4 with a front-facing presenter and open eyes, select **Time
-blinks and gaze to speech** before rendering. The option starts off. Studio
-uses a mono copy of the narration to find pauses and emphasis, then applies
-small eye movements after mouth generation. The original audio supplies the
-soundtrack. The effect follows the waveform, with no understanding of sentence
-meaning or emotion. Inspect the eyelids at full size, particularly eyelashes.
+For a steady MP4 with a front-facing presenter and open eyes, select **Blink
+during longer pauses** before rendering. The option starts off. Studio uses a
+mono copy of the narration to find internal pauses of at least 280 ms and
+spaces blink centers at least 4.5 seconds apart. It leaves gaze alone. A
+steady read or silence after the last word adds no blink. Inspect the
+eyelids and lash edges at full size. Keep the option off for filmed performances.
+Previous takes retain their timing on caption edits. Use a new variant
+with the clean donor to compare a new performance against an earlier one.
 
 Studio checks the full normalized donor first. If the face is too small,
 oblique, unstable or already blinking, or there are no usable audio cues,

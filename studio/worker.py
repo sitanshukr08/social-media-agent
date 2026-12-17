@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -31,11 +32,34 @@ def propose_cues(script, duration):
     ]
 
 
-def burn(base, captions, target, temp):
-    if not captions:
+def delivery_frames(report, captions):
+    """Keep a short rest after the final sound and every requested caption."""
+    if not report or report.get("last_sound") is None:
+        return 450
+    end = max(1.5, report["last_sound"] + .55, max((c["end"] for c in captions), default=0))
+    return min(450, math.ceil(30 * end))
+
+
+def finish_take(visual, picture, audio, temp, target):
+    from .avatar import model_home
+
+    python = model_home() / "musetalk/venv/bin/python"
+    subprocess.run(
+        [str(python), "-B", str(Path(__file__).with_name("finish.py")),
+         str(visual), str(picture), str(audio), str(temp)],
+        env=dict(os.environ, OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="1"),
+        check=True,
+    )
+    vertical_export(temp / "finished.mp4", temp / "mix.wav", target, crf=14)
+    return json.loads((temp / "finish.json").read_text())
+
+
+def burn(base, captions, target, temp, frames=450):
+    if not captions and frames == 450:
         shutil.copyfile(base, target)
         return
-    (temp / "captions.srt").write_text(srt(captions, for_burn=True), encoding="utf-8")
+    if captions:
+        (temp / "captions.srt").write_text(srt(captions, for_burn=True), encoding="utf-8")
     subprocess.run(
         [
             "ffmpeg",
@@ -49,8 +73,10 @@ def burn(base, captions, target, temp):
             "0:v:0",
             "-map",
             "0:a:0",
+            "-t",
+            str(frames / 30),
             "-vf",
-            "subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=13,Outline=1,MarginV=30'",
+            "subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=13,Outline=1,MarginV=30'" if captions else "null",
             "-c:v",
             "libx264",
             "-preset",
@@ -147,7 +173,10 @@ def produce(folder):
         legacy = fingerprint("avatar-v1", job["visual"], jobs.sha(audio))
         avatar_key = legacy
         if job.get("speech_eyes"):
-            avatar_key = fingerprint("avatar-lips-eyes-v1", job["visual"], jobs.sha(audio))
+            old_eyes = fingerprint("avatar-lips-eyes-v1", job["visual"], jobs.sha(audio))
+            # Caption-only edits retain the original take, including its eye timing.
+            avatar_key = (old_eyes if job["checkpoints"].get("avatar", {}).get("key") == old_eyes
+                          else fingerprint("avatar-lips-eyes-v2", job["visual"], jobs.sha(audio)))
         elif (job["visual"].endswith(".mp4")
                 and job["checkpoints"].get("avatar", {}).get("key") != legacy):
             avatar_key = fingerprint("avatar-lips-v2", job["visual"], jobs.sha(audio))
@@ -157,16 +186,33 @@ def produce(folder):
             ".mp4",
             animate,
         )
+        def compose(path):
+            if job.get("finish"):
+                job["finish_report"] = finish_take(folder / job["visual"], picture, audio, temp, path)
+            else:
+                vertical_export(picture, audio, path, crf=14)
+
+        version = "vertical-finish-v1" if job.get("finish") else "vertical-crf14"
         base = stage(
             "vertical",
-            fingerprint("vertical-crf14", jobs.sha(picture), jobs.sha(audio)),
+            fingerprint(version, jobs.sha(picture), jobs.sha(audio)),
             ".mp4",
-            lambda path: vertical_export(picture, audio, path, crf=14),
+            compose,
         )
         if job["auto_captions"]:
             job["captions"] = propose_cues(job["script"], seconds)
         output = temp / "preview.mp4"
-        burn(base, job["captions"], output, temp)
+        report = job.get("finish_report") if job.get("finish") else None
+        frames = delivery_frames(report, job["captions"])
+        burn(base, job["captions"], output, temp, frames)
+        if report is not None:
+            info = json.loads(subprocess.check_output(
+                ["ffprobe","-v","error","-show_streams","-of","json",str(output)]
+            ))["streams"]
+            if (len(info)!=2 or int(info[0]["nb_frames"]) != frames
+                    or any(abs(float(stream["duration"]) - frames/30) > .04 for stream in info)):
+                raise ValueError("Finished audio and picture durations do not match.")
+            report["frames"] = frames
         subprocess.run(
             ["ffmpeg", "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"],
             check=True,
