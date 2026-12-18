@@ -54,3 +54,23 @@ On three new authored controls, a one-frame delay reproduced 4 of 9 expected clo
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe/tree/v0.10.9) | Apache-2.0, face landmarks for continuous footage. |
 
 Studio uses single-GPU eager inference, PyTorch scaled dot-product attention and an import guard for SoulX's optional distributed attention package. It uses MediaPipe face boxes and a feathered lower-face composite for MuseTalk. These choices differ from the full upstream pipelines. Review upstream terms and the rights to the supplied face, motion and narration before using the result.
+
+## Continuous donor detail
+
+New MP4 renders use the tracked lip corners to orient a soft mask on each
+donor frame. The mask includes the open mouth and feathers beyond its edges.
+Outside the blend, cheeks, chin and eyes come from that same frame. Use a
+single visible presenter with an unobstructed mouth and natural eye motion.
+The model still predicts a 256-pixel face crop. Inspect the mouth at native
+size for a softer texture, especially on large faces and profile views.
+
+Studio encodes the vertical intermediate at H.264 CRF 14 and the captioned
+review at CRF 16. Expect larger files. The standalone exporter keeps its
+existing default. A caption revision reuses the prior performance checkpoint.
+Duplicate a job to compare a fresh render without changing the original.
+
+Run `python -m unittest test_avatar_timing test_studio` with NumPy and FFmpeg.
+For visual review compare the same donor, audio and captions across revisions.
+Check several mouth contacts, compare freckles against the source, and step
+through blinks. A change to overall output dimensions cannot restore skin
+texture lost within the model crop.

@@ -8,7 +8,7 @@ import tempfile
 import wave
 
 
-def render(visual, narration, output):
+def render(visual, narration, output, *, crf=20):
     if output.suffix.lower() != ".mp4":
         raise ValueError("Choose an .mp4 output name.")
     if output.exists():
@@ -37,7 +37,7 @@ def render(visual, narration, output):
         args += ["-i", str(visual), "-protocol_whitelist", "file", "-i", str(narration),
                  "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
                  "-vf", filters, "-af", "apad", "-t", "15", "-c:v", "libx264",
-                 "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                 "-preset", "veryfast", "-crf", str(crf), "-pix_fmt", "yuv420p",
                  "-c:a", "aac", "-ar", "48000", "-b:a", "128k", "-movflags", "+faststart", str(movie)]
         subprocess.run(args, check=True)
         streams = json.loads(subprocess.check_output([
