@@ -13,6 +13,77 @@ from .server import app
 
 
 class ApiTests(unittest.TestCase):
+    def test_stock_voice_local_selection(self):
+        import base64
+        import io
+        import json
+        import subprocess
+        import wave
+        from . import stock
+        from .review_package import review_note
+
+        url = self.url + "/stock-take"
+        self.assertEqual(self.client.get("/stock-voices").json()["voices"], [])
+        self.assertEqual(self.client.post(url, json={}).status_code, 409)
+        approved = self.client.post(self.url + "/approve", json={}).json()
+        body = dict(script=approved["script"], speaker="cosette", style="clear")
+        self.assertEqual(self.client.post(url, json=body).status_code, 503)
+        self.assertEqual(
+            self.client.post(url, json=dict(body, speaker="../file")).status_code, 422
+        )
+        stream = io.BytesIO()
+        with wave.open(stream, "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", ""))
+            wav.writeframes(bytes(32000))
+        cue = {"start": 0.1, "end": 0.9, "text": body["script"]}
+
+        def reader(cmd, **kwargs):
+            self.assertEqual(json.loads(kwargs["input"])["text"], body["script"])
+            self.assertNotIn(body["script"], cmd)
+            data = {"wav": base64.b64encode(stream.getvalue()).decode(), "cues": [cue]}
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data).encode())
+
+        with (
+            patch.object(stock, "settings", return_value=["local", "-B", "reader.py"]),
+            patch.object(stock.subprocess, "run", side_effect=reader),
+        ):
+            result = self.client.post(url, json=body)
+            self.assertEqual(result.status_code, 201, result.text)
+        self.assertIsNone(self.client.get(self.url).json()["narration"])
+        take = dict(
+            script=body["script"],
+            audio_id=result.json()["audio_id"],
+            previous=None,
+            use_timing=True,
+        )
+        chosen = self.client.post(self.url + "/audition", json=take)
+        self.assertEqual(chosen.json()["captions"], [cue])
+        self.assertFalse(chosen.json()["auto_captions"])
+        self.assertEqual(
+            chosen.json()["stock_take"], {"speaker": "cosette", "style": "clear"}
+        )
+        self.assertIn("CC BY-NC 4.0", review_note(chosen.json(), "a" * 64))
+        with (
+            patch.object(stock, "settings", return_value=["local"]),
+            patch.object(
+                stock.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess(
+                    [],
+                    0,
+                    stdout=json.dumps(
+                        {
+                            "wav": base64.b64encode(stream.getvalue()).decode(),
+                            "cues": [dict(cue, text="Wrong script")],
+                        }
+                    ).encode(),
+                ),
+            ),
+        ):
+            self.assertEqual(self.client.post(url, json=body).status_code, 502)
+        self.assertEqual(self.client.get(self.url).json()["narration"],chosen.json()["narration"])
+        self.assertEqual(self.client.get(self.url+"/narration").content,stream.getvalue())
+
     def test_speech_eyes_are_optional_and_change_the_render(self):
         folder = jobs.directory(self.key)
         job = jobs.read(folder)
@@ -31,6 +102,32 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(changed.status_code, 202)
             self.assertTrue(changed.json()["speech_eyes"])
             worker.assert_called_once()
+
+    def test_finish_invalidates_preview_and_requires_motion(self):
+        folder = jobs.directory(self.key)
+        job = jobs.read(folder)
+        job.update(status="ready", approved=True, visual="still.png",
+                   visual_type="portrait", narration="spoken.wav")
+        jobs.save(folder, job)
+        for invalid in [None,1,"yes",True]:
+            self.assertEqual(self.client.post(self.url + "/render",
+                json={"finish":invalid}).status_code,422)
+        job.update(visual_type="donor",visual="motion.mp4",release={"approved":True})
+        jobs.save(folder, job)
+        with patch("studio.jobs.subprocess.Popen") as proc:
+            r=self.client.post(self.url + "/render",json={"finish":True})
+            self.assertEqual(r.status_code,202)
+            self.assertTrue(r.json()["finish"])
+            self.assertNotIn("release",r.json())
+            proc.assert_called_once()
+            current=jobs.read(folder)
+            current.update(status="ready",finish_report={"frames":200})
+            jobs.save(folder,current)
+            self.client.post(self.url+"/render",json={})
+            proc.assert_called_once()
+            r=self.client.post(self.url+"/render",json={"finish":False})
+            self.assertNotIn("finish_report",r.json())
+            self.assertEqual(proc.call_count,2)
 
     def test_short_source_keeps_qualifier(self):
         from . import planner

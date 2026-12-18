@@ -45,7 +45,18 @@ def review_note(job, digest):
         "portrait": "SoulX FlashHead Lite animated the supplied portrait.",
         "donor": "MuseTalk 1.5 generated lip motion over the supplied continuous footage.",
     }.get(job.get("visual_type"), "Picture source details were not recorded.")
-    if job.get("narration"):
+    if job.get("stock_take") and job.get("narration"):
+        take = job["stock_take"]
+        attribution = {
+            "cosette": "Expresso ex04-ex02 (CC BY-NC 4.0). Noncommercial only.",
+            "fantine": "VCTK p244 (CC BY 4.0).",
+            "alba": "Alba MacKenna. Check applicable voice terms.",
+        }
+        voice = (
+            f"Pocket TTS stock narration, {take['speaker']} ({take['style']}). "
+            f"{attribution[take['speaker']]} See https://huggingface.co/kyutai/tts-voices"
+        )
+    elif job.get("narration"):
         voice = "The narration came from an uploaded WAV."
     elif job.get("profile_id"):
         voice = (

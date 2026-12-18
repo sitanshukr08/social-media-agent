@@ -36,20 +36,20 @@ class EyeTiming(unittest.TestCase):
         clip = np.r_[tone, np.zeros(8000)]
         self.assertEqual(self.events(clip), self.events(np.r_[clip, np.zeros(80000)]))
 
-    def test_changed_pauses_and_stress(self):
+    def test_only_internal_pauses_and_no_redirected_gaze(self):
         tone = 1500 * np.sin(np.arange(56000) * 0.12)
         tone[18000:22000] *= 5
         a = self.events(np.r_[tone, np.zeros(8000), tone, np.zeros(8000)])
         b = self.events(np.r_[tone, np.zeros(16000), tone, np.zeros(8000)])
-        self.assertEqual(len(a["blinks"]), 2)
-        self.assertEqual(len(a["gaze"]), 2)
-        for kind in ("blinks", "gaze"):
-            self.assertEqual(a[kind][0], b[kind][0])
-        self.assertAlmostEqual(b["blinks"][1] - a["blinks"][1], 0.5)
-        self.assertAlmostEqual(b["gaze"][1][0] - a["gaze"][1][0], 0.5)
-        self.assertGreaterEqual(min(np.diff(a["blinks"])), 3.1)
-        shifted = np.roll(tone, 16000)
-        self.assertAlmostEqual(self.events(shifted)["gaze"][0][0] - a["gaze"][0][0], 1)
+        self.assertEqual(len(a["blinks"]), 1)
+        self.assertEqual(a, b)
+        self.assertEqual(a["gaze"], [])
+        self.assertEqual(self.events(np.r_[tone, np.zeros(48000)])["blinks"], [])
+        self.assertEqual(self.events(np.r_[tone, np.zeros(3200), tone])["blinks"], [])
+        shifted = self.events(np.r_[np.zeros(8000), tone, np.zeros(8000), tone])
+        self.assertAlmostEqual(shifted["blinks"][0] - a["blinks"][0], .5)
+        multiple = self.events(np.tile(np.r_[tone, np.zeros(8000)], 4))
+        self.assertGreaterEqual(min(np.diff(multiple["blinks"])), 4.5)
 
     def test_reject_unknown_natural_or_unstable_motion(self):
         p = track()
@@ -75,5 +75,5 @@ class EyeTiming(unittest.TestCase):
             eyes.animate(result, track()[0], t, cues)
             diff = np.any(result != image, axis=2)
             self.assertFalse(diff[135:].any() or diff[:55].any() or diff[:, :30].any())
-            self.assertEqual(bool(diff[:, :150].any()), t != 5)
-            self.assertEqual(bool(diff[:, 150:].any()), t != 5)
+            self.assertEqual(bool(diff[:, :150].any()), t == 1)
+            self.assertEqual(bool(diff[:, 150:].any()), t == 1)

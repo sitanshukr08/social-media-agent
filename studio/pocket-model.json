@@ -1,0 +1,11 @@
+{
+  "rev": "0fc18535ef60b43603130f82832a2b6dbbe6b04b",
+  "files": {
+    "languages/english/model.safetensors": "4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d",
+    "languages/english/tokenizer.model": "d461765ae179566678c93091c5fa6f2984c31bbe990bf1aa62d92c64d91bc3f6",
+    "languages/english/tokenizer.json": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+    "languages/english/embeddings/alba.safetensors": "5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c",
+    "languages/english/embeddings/cosette.safetensors": "5f0a7ce2562a9320f026bd0694c8cc18f14e8140795f46e08eddb4f1fd410aed",
+    "languages/english/embeddings/fantine.safetensors": "2c3cde0d2324a9bf4d77dc28f9bfb9fe78e8e1f8c29a412f035fb4855b09fda3"
+  }
+}
