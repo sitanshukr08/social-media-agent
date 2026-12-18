@@ -38,13 +38,15 @@ def readiness():
             for name, files in BACKENDS.items()}
 
 
-def render(visual: Path, audio: Path, output: Path, *, conditioning_delay_frames=0):
+def render(visual: Path, audio: Path, output: Path, *, conditioning_delay_frames=0, speech_eyes=False):
     """Build a silent H.264 picture. The export step owns the final audio track."""
     visual, audio, output = (
         Path(visual).resolve(strict=True), Path(audio).resolve(strict=True), Path(output).resolve())
     meta = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-protocol_whitelist", "file",
         "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "json", str(visual)]))
     backend = "soulx" if visual.suffix.lower() in {".jpg", ".jpeg", ".png"} else "musetalk"
+    if speech_eyes and backend != "musetalk":
+        raise ValueError("Speech-driven eyes require a motion donor.")
     if type(conditioning_delay_frames) is not int or abs(conditioning_delay_frames) > 3:
         raise ValueError("Use an integer conditioning delay between -3 and 3 native frames.")
     if conditioning_delay_frames and backend != "musetalk":
@@ -65,12 +67,14 @@ def render(visual: Path, audio: Path, output: Path, *, conditioning_delay_frames
                    PYTHONDONTWRITEBYTECODE="1", OMP_NUM_THREADS="4", TOKENIZERS_PARALLELISM="false")
         result = subprocess.run([str(runtime/"venv/bin/python"), "-B", str(Path(__file__).resolve()),
                                  backend, str(visual), str(audio), str(movie),
-                                 str(conditioning_delay_frames)], env=env)
+                                 str(conditioning_delay_frames), str(int(speech_eyes))], env=env)
         if result.returncode:
             detail = movie.with_suffix(".error.txt")
             raise RuntimeError(detail.read_text() if detail.exists()
                                else f"{backend} inference failed. See the local job log.")
         subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",str(movie),"-f","null","-"],check=True)
+        if speech_eyes:
+            movie.with_suffix(".eyes.json").replace(output.with_suffix(".eyes.json"))
         movie.replace(output)
     return output
 
@@ -161,7 +165,7 @@ def mouth_alpha(points, width, height):
     return edge * edge * (3 - 2 * edge)
 
 
-def moving(visual, audio, output, models, conditioning_delay_frames=0):
+def moving(visual, audio, output, models, conditioning_delay_frames=0, speech_eyes=False):
     import cv2
     import numpy as np
     import mediapipe as mp
@@ -189,6 +193,17 @@ def moving(visual, audio, output, models, conditioning_delay_frames=0):
     decode = ["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file","-noautorotate",
               "-i",str(visual),"-map","0:v:0","-an","-vf",f"fps={fps},scale={w}:{h}",
               "-frames:v",str(len(chunks)),"-threads","2","-f","rawvideo","-pix_fmt","bgr24","pipe:1"]
+    tracks = None
+    if speech_eyes:
+        import speech_eyes as eyes
+        mono = output.with_suffix(".eyes.wav")
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(audio),
+                        "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(mono)], check=True)
+        events = eyes.timeline(mono)
+        if events["blinks"] or events["gaze"]:
+            tracks = eyes.prepare(decode, w, h, len(chunks))
+        events["applied"] = tracks is not None
+        output.with_suffix(".eyes.json").write_text(json.dumps(events))
     offset = None
     with ExitStack() as trackers, subprocess.Popen(decode,stdout=subprocess.PIPE) as source, encoder(output,w,h,fps,"bgr24") as ff:
         mesh = trackers.enter_context(mp.solutions.face_mesh.FaceMesh(max_num_faces=2))
@@ -220,7 +235,7 @@ def moving(visual, audio, output, models, conditioning_delay_frames=0):
                     boxes.append((x,y,X,Y,points - [x,y]))
                 pred = net.model(torch.cat(latents).half(),torch.tensor([0],device="cuda"),
                     encoder_hidden_states=pe(batch.half().cuda())).sample
-                for frame,(x,y,X,Y,points),face in zip(frames,boxes,vae.decode_latents(pred)):
+                for index, (frame, (x,y,X,Y,points), face) in enumerate(zip(frames,boxes,vae.decode_latents(pred)), i):
                     width,height = X-x,Y-y
                     face = cv2.resize(face.astype(np.float32),(width,height))
                     alpha = mouth_alpha(points, width, height)
@@ -232,6 +247,8 @@ def moving(visual, audio, output, models, conditioning_delay_frames=0):
                         face += offset
                     a = alpha[...,None]
                     roi[:] = np.clip(face*a+roi*(1-a),0,255).astype(np.uint8)
+                    if tracks is not None:
+                        eyes.animate(frame, tracks[index], index / fps, events)
                     ff.stdin.write(frame.tobytes())
         finally:
             source.stdout.close()
@@ -257,7 +274,7 @@ if __name__ == "__main__":
                 portrait(visual, audio, output, root/"models")
             else:
                 delay = int(sys.argv[5]) if len(sys.argv) > 5 else 0
-                moving(visual, audio, output, root/"models", delay)
+                moving(visual, audio, output, root/"models", delay, sys.argv[6:7] == ["1"])
     except ValueError as error:
         Path(sys.argv[4]).with_suffix(".error.txt").write_text(str(error)[:300])
         raise

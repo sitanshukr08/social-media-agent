@@ -13,6 +13,25 @@ from .server import app
 
 
 class ApiTests(unittest.TestCase):
+    def test_speech_eyes_are_optional_and_change_the_render(self):
+        folder = jobs.directory(self.key)
+        job = jobs.read(folder)
+        job.update(status="ready", approved=True, visual="still.png",
+                   visual_type="portrait", narration="spoken.wav")
+        jobs.save(folder, job)
+        for invalid in [None, 1, "yes", True]:
+            self.assertEqual(self.client.post(self.url + "/render",
+                json={"speech_eyes": invalid}).status_code, 422)
+        job.update(visual="motion.mp4", visual_type="donor")
+        jobs.save(folder, job)
+        with patch("studio.jobs.subprocess.Popen") as worker:
+            self.client.post(self.url + "/render", json={})
+            worker.assert_not_called()
+            changed = self.client.post(self.url + "/render", json={"speech_eyes": True})
+            self.assertEqual(changed.status_code, 202)
+            self.assertTrue(changed.json()["speech_eyes"])
+            worker.assert_called_once()
+
     def test_short_source_keeps_qualifier(self):
         from . import planner
         source = "Noon sun. Damp soil.\nMoved to shade. One pot only."

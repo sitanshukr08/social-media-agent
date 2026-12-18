@@ -257,7 +257,7 @@ def inspect_visual(path, donor):
         raise ValueError("Choose a PNG or JPEG portrait.")
 
 
-def start(folder, profile):
+def start(folder, profile, speech_eyes=None):
     with locked(folder) as lock:
         job = read(folder)
         if (
@@ -269,10 +269,15 @@ def start(folder, profile):
                 "Approve the script, add a visual and supply narration or an enrolled profile."
             )
         profile = profile or job["profile_id"]
-        if job["status"] == "ready" and profile == job["profile_id"]:
+        previous = job.get("speech_eyes", False)
+        if speech_eyes is None:
+            speech_eyes = previous
+        if speech_eyes and job["visual_type"] != "donor":
+            raise ValueError("Speech-driven eyes require a continuous MP4.")
+        if job["status"] == "ready" and profile == job["profile_id"] and speech_eyes == previous:
             return job
         invalidate(folder, job)
-        job.update(status="rendering", profile_id=profile)
+        job.update(status="rendering", profile_id=profile, speech_eyes=speech_eyes)
         save(folder, job)
         with (folder / "worker.log").open("ab") as log:
             try:
