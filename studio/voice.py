@@ -1,5 +1,6 @@
 """Private English zero-shot synthesis with a local Kokoro carrier and OpenVoice V2."""
 import io
+import hashlib
 import json
 import os
 import re
@@ -153,7 +154,12 @@ def synthesize(profile_id, text):
     with _lock:
         y, rate = _engine().speak(text.strip(), emb)
     key = _store("audio", ".wav", lambda f: sf.write(f, y, rate, subtype="PCM_16", format="WAV"))
+    audio_path(key).with_suffix(".sha256").write_text(script_digest(text))
     return {"audio_id": key, "url": f"/audio/{key}", "duration": len(y) / rate}
+
+
+def script_digest(text):
+    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
 async def _body(req, limit):

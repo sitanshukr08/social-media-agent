@@ -316,7 +316,7 @@
         <p id="mediaMessage" class="message" role="status"></p>
       </section>
       <details class="section" id="voicePanel">
-        <summary>Voice enrollment and speech preview</summary>
+        <summary>Voice enrollment and audition</summary>
         <label for="ref">Voice reference</label>
         <p class="hint">
           Upload or record 3–30 seconds of clear speech from one speaker.
@@ -344,8 +344,21 @@
           ><textarea id="utterance" maxlength="500" rows="2"></textarea>
           <div class="actions">
             <button id="synthesize">Generate speech preview</button>
+            <button id="matchScript" hidden>Use approved script</button>
+          </div>
+          <div id="savedTake" hidden>
+            <label for="savedPlayer">Current Reel narration</label>
+            <audio id="savedPlayer" controls></audio>
+          </div>
+          <div id="takePanel" hidden>
+            <label for="takeList">Audition takes</label>
+            <select id="takeList"></select>
+            <p class="hint" id="takeText"></p>
           </div>
           <audio id="sample" controls hidden></audio>
+          <p id="wordCheck" class="message" role="status"></p>
+          <p id="heard" class="hint"></p>
+          <button id="chooseTake" hidden>Use this take for the Reel</button>
           <a
             class="download"
             id="wavLink"
@@ -648,13 +661,14 @@
         $("visualInfo").textContent = job.visual_type
           ? "Saved picture: " + job.visual_type + "."
           : "";
+        updateAudition();
         $("audioInfo").textContent = job.has_narration
-          ? "Recorded narration saved."
+          ? "Narration saved."
           : "";
         hide("removeNarration", !job.has_narration);
         const voiceId = $("profile").value.trim() || job.profile_id;
         $("renderHelp").textContent = job.has_narration
-          ? "The Reel will use your recorded narration."
+          ? "The Reel will use the saved narration exactly as heard."
           : voiceId
             ? "The Reel will use your voice profile."
             : "Use a voice profile or upload recorded narration.";
@@ -784,6 +798,7 @@
         });
       $("newJob").onclick = () => {
         startingDraft = true;
+        updateAudition();
         syncDestinations(false);
         message("draftMessage");
         hide("jobPanel", true);
@@ -1050,23 +1065,94 @@
         localStorage.setItem("voice-profile", $("profile").value.trim());
         renderState();
       };
+      const takes = new Map();
+      const auditionPlayers = ["refPlayer", "savedPlayer", "sample"].map($);
+      for (const player of auditionPlayers)
+        player.addEventListener("play", () => {
+          for (const other of auditionPlayers)
+            if (other !== player) other.pause();
+        });
+      function auditionKey() {
+        return startingDraft || !job ? "preview" : job.id;
+      }
+      function updateAudition() {
+        const key = auditionKey();
+        const saved = key !== "preview" && job.has_narration;
+        hide("savedTake", !saved);
+        const player = $("savedPlayer");
+        const src = saved ? route("/narration") + "?v=" + job.narration : "";
+        if (player.getAttribute("src") !== (src || null)) {
+          player.pause();
+          if (src) player.src = src;
+          else player.removeAttribute("src");
+        }
+        const approved = key !== "preview" && job.approved && !editing;
+        hide("matchScript", !approved);
+        const list = $("takeList");
+        const history = takes.get(key) || [];
+        if (list.dataset.job !== key || list.length !== history.length) {
+          if (list.dataset.job !== key) message("voiceMessage");
+          list.dataset.job = key;
+          list.replaceChildren(...history.map((take, i) =>
+            new Option("Take " + (i + 1) + " · " + take.duration.toFixed(1) + " s", i)));
+          list.selectedIndex = history.length - 1;
+        }
+        const take = history[list.selectedIndex];
+        for (const id of ["sample", "takePanel", "wavLink"]) hide(id, !take);
+        $("synthesize").textContent = take ? "Generate another take" : "Generate speech preview";
+        hide("chooseTake", !approved || !take);
+        if (!take) {
+          $("sample").pause();
+          message("wordCheck");
+          message("heard");
+          return;
+        }
+        if ($("sample").getAttribute("src") !== take.url)
+          $("sample").src = $("wavLink").href = take.url;
+        $("takeText").textContent = take.text;
+        const check = take.check;
+        message("heard", check?.transcript ? "Local transcript · " + check.transcript : "");
+        const warning = take.duration > 15 ? "Over 15 seconds. Shorten the script and retry."
+          : approved && take.text !== job.script ? "Use the approved script and generate a matching take." : "";
+        const details = !check ? "Checking words locally…"
+          : check.unavailable ? "Word check unavailable. Listen through before selecting."
+          : check.issues.length ? check.issues.join(" ") + " Listen and retry if needed."
+          : "Transcript matches the preview text. Listen for pronunciation and tone.";
+        message("wordCheck", [warning, details].filter(Boolean).join(" "), !!warning || !!check?.issues?.length);
+        $("chooseTake").textContent = saved ? "Replace saved narration with this take" : "Use this take for the Reel";
+        $("chooseTake").disabled = working || !approved || !!warning || job.status === "rendering";
+      }
+      $("takeList").onchange = updateAudition;
+      $("matchScript").onclick = () => { $("utterance").value = job.script; };
+      $("chooseTake").onclick = () =>
+        action("voiceMessage", "chooseTake", async () => {
+          const take = takes.get(job.id)[$("takeList").selectedIndex];
+          await request(route("/audition"), "POST", {
+            audio_id: take.audio_id, script: take.text, previous: job.narration,
+          });
+          await refresh();
+          message("voiceMessage", "Take saved. Generating another preview keeps this recording in the Reel.");
+        });
       $("synthesize").onclick = () =>
         action("voiceMessage", "synthesize", async () => {
           const profile_id = $("profile").value.trim(),
             text = $("utterance").value.trim();
           if (!profile_id || !text)
             throw Error("Enter a voice profile and speech preview text.");
-          hide("wavLink", true);
-          hide("sample", true);
+          const key = auditionKey();
           message("voiceMessage", "Generating speech…");
           const result = await request("/synthesize", "POST", {
             profile_id,
             text,
           });
-          $("sample").src = $("wavLink").href = result.url;
-          hide("sample", false);
-          hide("wavLink", false);
-          message("voiceMessage", "Speech preview ready.");
+          const take = { ...result, text };
+          if (!takes.has(key)) takes.set(key, []);
+          takes.get(key).push(take);
+          updateAudition();
+          message("voiceMessage", "Preview ready.");
+          take.check = await request(result.url + "/check", "POST", { text })
+            .catch(() => ({ unavailable: true }));
+          updateAudition();
         });
       let destinationKey = "",
         receipt = null,
