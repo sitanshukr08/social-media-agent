@@ -51,7 +51,7 @@ On three new authored controls, a one-frame delay reproduced 4 of 9 expected clo
 | [MuseTalk](https://github.com/TMElyralab/MuseTalk/tree/0a89dec45a0192b824e3cf4daf96c239440c5ed8) and [MuseTalk 1.5 weights](https://huggingface.co/TMElyralab/MuseTalk/tree/2bcb936e2fddb4d86db4c62fd45b387d0c061571) | MIT, audio-conditioned face inpainting. |
 | [Stable Diffusion VAE](https://huggingface.co/stabilityai/sd-vae-ft-mse/tree/31f26fdeee1355a5c34592e401dd41e45d25a493) | MuseTalk VAE, MIT as listed on its model card. |
 | [Whisper tiny](https://huggingface.co/openai/whisper-tiny/tree/169d4a4341b33bc18d8881c4b69c2e104e1cc0af) | MuseTalk audio features, Apache-2.0 as listed on this checkpoint. |
-| [MediaPipe](https://github.com/google-ai-edge/mediapipe/tree/v0.10.9) | Apache-2.0, face landmarks for continuous footage. |
+| [MediaPipe](https://github.com/google-ai-edge/mediapipe/tree/v0.10.21) | Apache-2.0, face landmarks for continuous footage. |
 
 Studio uses single-GPU eager inference, PyTorch scaled dot-product attention and an import guard for SoulX's optional distributed attention package. It uses MediaPipe face boxes and a feathered lower-face composite for MuseTalk. These choices differ from the full upstream pipelines. Review upstream terms and the rights to the supplied face, motion and narration before using the result.
 
