@@ -14,7 +14,7 @@ from . import jobs, voice
 from .paths import home
 
 SPEAKERS = ("cosette", "alba", "fantine")
-STYLES = ("warm", "clear")
+STYLES = ("warm", "clear", "contrast", "lift")
 _lock = threading.Lock()
 
 

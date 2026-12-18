@@ -201,6 +201,7 @@ async def upload(key, req, visual):
                     job.pop("speech_eyes", None)
                     job.pop("eye_timeline", None)
                     job.pop("finish", None)
+                    job.pop("pause_rest", None)
                     job.pop("finish_report", None)
                 else:
                     job.pop("stock_take", None)
@@ -334,7 +335,7 @@ async def captions(key: str, req: Request):
 @app.post("/jobs/{key}/render", status_code=202)
 async def render(key: str, req: Request):
     body = await payload(req)
-    for option in ("speech_eyes", "finish"):
+    for option in ("speech_eyes", "finish", "pause_rest"):
         if option in body and type(body[option]) is not bool:
             raise ValueError(f"{option} must be true or false.")
     profile = body.get("profile_id")
@@ -344,7 +345,8 @@ async def render(key: str, req: Request):
         except (AttributeError, TypeError, ValueError):
             raise ValueError("Invalid profile ID.") from None
     return await run_in_threadpool(
-        jobs.start, jobs.directory(key), profile, body.get("speech_eyes"), body.get("finish")
+        jobs.start, jobs.directory(key), profile, body.get("speech_eyes"), body.get("finish"),
+        body.get("pause_rest")
     )
 
 

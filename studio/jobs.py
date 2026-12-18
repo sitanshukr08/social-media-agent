@@ -257,7 +257,7 @@ def inspect_visual(path, donor):
         raise ValueError("Choose a PNG or JPEG portrait.")
 
 
-def start(folder, profile, speech_eyes=None, finish=None):
+def start(folder, profile, speech_eyes=None, finish=None, pause_rest=None):
     with locked(folder) as lock:
         job = read(folder)
         if (
@@ -275,15 +275,22 @@ def start(folder, profile, speech_eyes=None, finish=None):
             finish = previous_finish
         if finish and job["visual_type"] != "donor":
             raise ValueError("Automatic finishing requires a continuous MP4.")
+        previous_rest = job.get("pause_rest", False)
+        if pause_rest is None:
+            pause_rest = previous_rest and finish
+        if pause_rest and not finish:
+            raise ValueError("Relaxing the mouth during pauses requires finishing.")
         if speech_eyes is None:
             speech_eyes = previous
         if speech_eyes and job["visual_type"] != "donor":
             raise ValueError("Speech-driven eyes require a continuous MP4.")
         if (job["status"] == "ready" and profile == job["profile_id"]
-                and speech_eyes == previous and finish == previous_finish):
+                and speech_eyes == previous and finish == previous_finish
+                and pause_rest == previous_rest):
             return job
         invalidate(folder, job)
         job.update(status="rendering", profile_id=profile, speech_eyes=speech_eyes, finish=finish)
+        job["pause_rest"] = pause_rest
         if not finish:
             job.pop("finish_report", None)
         save(folder, job)

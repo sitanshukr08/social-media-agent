@@ -43,7 +43,9 @@ def mix(x, rate, ends):
         return x, []
 
     def filtered(cut, kind, order):
-        return sosfiltfilt(butter(order, cut, fs=rate, btype=kind, output="sos"), x, axis=0)
+        return sosfiltfilt(
+            butter(order, cut, fs=rate, btype=kind, output="sos"), x, axis=0
+        )
 
     bass = filtered([40, 130], "bandpass", 4)
     low = filtered(165, "lowpass", 3)
@@ -153,10 +155,11 @@ def settle(frame, original, geometry, phase):
     )
 
 
-def video_pass(visual, picture, output, stop):
+def video_pass(visual, picture, output, stop, intervals=()):
     import cv2
     import mediapipe as mp
     from dental import DentalStabilizer
+    import phrase_rest
 
     cv2.setNumThreads(2)
     cap = cv2.VideoCapture(str(picture))
@@ -250,6 +253,8 @@ def video_pass(visual, picture, output, stop):
         first = count
     dental = DentalStabilizer()
     changed = 0
+    schedule = phrase_rest.track(picture, fps, intervals, landmarks)
+    relaxed = []
     with (
         subprocess.Popen(decode, stdout=subprocess.PIPE) as src,
         subprocess.Popen(encode, stdin=subprocess.PIPE) as dst,
@@ -272,6 +277,12 @@ def video_pass(visual, picture, output, stop):
                     dental = DentalStabilizer()
                 elif dental.apply(frame, points):
                     changed += 1
+                if (
+                    i < first
+                    and i in schedule
+                    and phrase_rest.relax(frame, *schedule[i])
+                ):
+                    relaxed.append(i)
                 dst.stdin.write(frame.tobytes())
         finally:
             cap.release()
@@ -282,13 +293,23 @@ def video_pass(visual, picture, output, stop):
     return {
         "rest_start": first / fps if first < count else None,
         "dental_frames": changed,
+        "pause_frames": relaxed,
         "fps": fps,
     }
 
 
 if __name__ == "__main__":
-    visual, picture, audio, work = map(Path, sys.argv[1:])
+    visual, picture, audio, work = map(Path, sys.argv[1:5])
     stop, edits = audio_pass(audio, work / "mix.wav")
-    report = video_pass(visual, picture, work / "finished.mp4", stop)
+    intervals = []
+    if sys.argv[5:] == ["--pause-rest"]:
+        from phrase_rest import pauses
+
+        with wave.open(str(audio), "rb") as fp:
+            pcm = np.frombuffer(fp.readframes(fp.getnframes()), "<i2")
+            intervals = pauses(
+                pcm.reshape(-1, fp.getnchannels()) / 32768.0, fp.getframerate()
+            )
+    report = video_pass(visual, picture, work / "finished.mp4", stop, intervals)
     report.update(last_sound=stop, treated_ends=edits)
     (work / "finish.json").write_text(json.dumps(report))

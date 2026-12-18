@@ -12,13 +12,6 @@ import sys
 import tempfile
 import wave
 
-os.environ.update(
-    HF_HUB_OFFLINE="1",
-    HF_HUB_DISABLE_TELEMETRY="1",
-    OMP_NUM_THREADS="1",
-    MKL_NUM_THREADS="1",
-    OPENBLAS_NUM_THREADS="1",
-)
 MANIFEST = Path(__file__).with_name("pocket-model.json")
 SPEAKERS = ("cosette", "alba", "fantine")
 
@@ -57,7 +50,28 @@ def digest(path):
     return h.hexdigest()
 
 
+def delivery(line, index, count, style):
+    """Return the spoken form, random seed and following silence in seconds."""
+    spoken = re.sub(r"\bduvet\b", "doovay", line, flags=re.I)
+    seed = (41 if style == "clear" else 66) + index
+    gap = 0.23
+    if style in ("contrast", "lift"):
+        spoken = re.sub(r"\b(with) (and without)\b", r"\1, \2", spoken, flags=re.I)
+        spoken = re.sub(r", (then)\b", r" — \1", spoken, flags=re.I)
+        if line.endswith("?"):
+            seed = 43 if style == "contrast" else 77
+        gap = 0.31 if index == 0 else 0.14 if index == count - 2 else 0.22
+    return spoken, seed, 0.35 if index == count - 1 else gap
+
+
 def generate(folder, payload):
+    os.environ.update(
+        HF_HUB_OFFLINE="1",
+        HF_HUB_DISABLE_TELEMETRY="1",
+        OMP_NUM_THREADS="1",
+        MKL_NUM_THREADS="1",
+        OPENBLAS_NUM_THREADS="1",
+    )
     import numpy as np
     import torch
     import pocket_tts
@@ -66,7 +80,8 @@ def generate(folder, payload):
     text = payload["text"].strip()
     if voice not in SPEAKERS or not text or len(text) > 500:
         raise ValueError("Invalid narrator or script.")
-    temperature, seed = {"warm": (0.48, 66), "clear": (0.3, 41)}[payload["style"]]
+    style = payload["style"]
+    temperature = {"warm": 0.48, "clear": 0.3, "contrast": 0.48, "lift": 0.48}[style]
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     torch.use_deterministic_algorithms(True)
@@ -94,9 +109,8 @@ def generate(folder, payload):
     cues = []
     lines = re.split(r"(?<=[.!?])\s+", text)
     for i, line in enumerate(lines):
-        torch.manual_seed(seed + i)
-        # Preserve the written word in captions. English trials often read the t.
-        spoken = re.sub(r"\bduvet\b", "doovay", line, flags=re.I)
+        spoken, seed, gap = delivery(line, i, len(lines), style)
+        torch.manual_seed(seed)
         samples = model.generate_audio(state, spoken).detach().cpu().numpy().reshape(-1)
         active = np.flatnonzero(abs(samples) > 0.002)
         if not len(active) or not np.all(np.isfinite(samples)):
@@ -112,9 +126,7 @@ def generate(folder, payload):
                 end=round((pos + len(samples)) / rate, 4),
             )
         )
-        chunks.extend(
-            [samples, np.zeros(round(rate * (0.35 if i == len(lines) - 1 else 0.23)))]
-        )
+        chunks.extend([samples, np.zeros(round(rate * gap))])
         if pos + len(samples) > 15 * rate:
             break
     audio = np.concatenate(chunks)
