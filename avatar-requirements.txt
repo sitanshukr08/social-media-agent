@@ -2,8 +2,8 @@ numpy==1.26.4
 scipy==1.13.1
 librosa==0.11.0
 numba==0.61.2
-mediapipe==0.10.9
-protobuf==3.20.3
+mediapipe==0.10.21
+protobuf==4.25.8
 opencv-contrib-python==4.10.0.84
 diffusers==0.30.2
 transformers==4.48.3

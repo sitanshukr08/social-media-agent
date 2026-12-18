@@ -10,7 +10,7 @@ Use x86-64 Linux or WSL2, Python 3.10, an NVIDIA CUDA-capable GPU for animation,
 
 ```sh
 sudo apt-get update
-sudo apt-get install python3.10-venv git curl ffmpeg espeak-ng libsndfile1 libgl1 libglib2.0-0 fonts-dejavu-core build-essential
+sudo apt-get install python3.10-venv git curl ca-certificates ffmpeg espeak-ng libsndfile1 libgl1 libglib2.0-0 libgomp1 fonts-dejavu-core build-essential
 ```
 
 Choose the data location **before** installing. By default the models, runtime and job data live in `~/.local/share/social-media-agent`. To use a larger disk, export `STUDIO_HOME` as an absolute directory on it. On WSL, check free space on the Windows volume hosting the distro as well as inside Linux. A virtual disk can report more free space than the host can supply. The Linux filesystem generally installs Python packages faster than a Windows mount.
