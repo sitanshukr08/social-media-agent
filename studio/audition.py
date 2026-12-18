@@ -1,10 +1,12 @@
 """Optional local transcription for short speech previews."""
 from difflib import SequenceMatcher
 from functools import lru_cache
+import io
 import logging
 import os
 import re
 import threading
+import wave
 
 from .paths import home
 
@@ -41,14 +43,43 @@ def _recognizer():
                         cpu_threads=2, local_files_only=True)
 
 
+def _read(model, source):
+    segments, _ = model.transcribe(
+        source, language="en", temperature=0, condition_on_previous_text=False
+    )
+    return " ".join(segment.text.strip() for segment in segments)
+
+
+def _padded(path):
+    """Append digital silence in memory. Never trim or replace the saved take."""
+    with wave.open(str(path), "rb") as f:
+        rate, count = f.getframerate(), f.getnframes()
+        if (f.getsampwidth() != 2 or f.getnchannels() not in (1, 2)
+                or not 8000 <= rate <= 48000 or not 0 < count <= 15 * rate):
+            return None
+        out = io.BytesIO()
+        with wave.open(out, "wb") as dest:
+            dest.setparams(f.getparams())
+            dest.writeframes(f.readframes(count))
+            dest.writeframes(bytes(max(rate, 8 * rate - count) * 2 * f.getnchannels()))
+    out.seek(0)
+    return out
+
+
 def check(path, text):
     try:
         with _lock:
-            segments, _ = _recognizer().transcribe(
-                str(path), language="en", temperature=0, condition_on_previous_text=False
-            )
-            transcript = " ".join(segment.text.strip() for segment in segments)
+            model = _recognizer()
+            result = compare(text, _read(model, str(path)))
+            if result["issues"]:
+                try:
+                    padded = _padded(path)
+                    if padded is not None:
+                        second = compare(text, _read(model, padded))
+                        result["recheck"] = second
+                except Exception:
+                    logging.exception("Optional silence recheck failed")
+            return result
     except Exception:
         logging.exception("Local speech preview transcription failed")
         return {"unavailable": True}
-    return compare(text, transcript)

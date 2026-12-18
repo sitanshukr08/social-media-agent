@@ -25,6 +25,36 @@ Open [the studio](http://127.0.0.1:8767/). Set `STUDIO_PORT` to another unused p
 
 `GET /health` reports whether voice inference initializes and which avatar installations contain their required files. Actual GPU compatibility is verified by rendering. [Voice setup and permissions](VOICE.md) · [Avatar setup and model terms](AVATAR.md) · [Browser workflow](studio/USAGE.md)
 
+## Verify a private deployment
+
+Use a separate port and an empty job library when qualifying a new installation.
+The application checkout, Python environments, model files and job library
+have separate lifetimes. A clean clone using existing weights tests code
+portability. To test an empty machine, install the prerequisites and run both
+installers above in a new data directory first. For stock narration, follow
+the [reader setup](docs/finishing.md) and verify the absolute reader path in
+`stock.json` points into the checkout being tested.
+
+With the server running, use a rights-cleared 15-second donor and matching WAV
+outside the checkout. Choose a new output directory and supply the spoken text.
+
+```sh
+curl --fail http://127.0.0.1:8767/health
+python3.10 -m studio.smoke "$DONOR" --narration "$WAV" --script "$SCRIPT" --out "$RESULTS"
+```
+
+The smoke test creates a private episode and verifies that changing the
+captions preserves generation checkpoints. Repeat with a portrait to exercise
+the other backend. Reopen the job after restarting the server. Confirm playback,
+download the review ZIP and compare its preview to the selected MP4. When
+testing finishing, compare a motion variant against its reference with the
+same soundtrack. A ready health response alone cannot verify GPU rendering.
+
+Keep the previous checkout for rollback and back up the private data directory
+with workers idle before upgrading. Restore the previous reader path if rolling
+back. Keep Studio on loopback. It assumes a single trusted local operator.
+Live account connection and publishing require separate provider checks.
+
 ## Review a cut
 
 1. Open an existing episode from the library, duplicate one to make a variant, or enter a title and factual brief for a new episode. The offline draft uses opening sentences that fit a 32-word target. Edit those words into the intended narration, then approve the script.

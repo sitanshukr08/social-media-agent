@@ -16,3 +16,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python -m pip install fastapi==0.115.12 httpx==0.28.1
       - run: python -m unittest -v studio.check_api studio.check_review_package
+      - name: Exercise motion finishing without model weights
+        run: |
+          python -m pip install numpy==1.26.4 scipy==1.13.1 opencv-python-headless==4.10.0.84
+          python -m unittest -v test_dental test_dental_detail test_finishing test_lip_detail test_phrase_rest test_speech_eyes

@@ -103,6 +103,30 @@ class ApiTests(unittest.TestCase):
             self.assertTrue(changed.json()["speech_eyes"])
             worker.assert_called_once()
 
+    def test_mouth_finish_selection_and_reset(self):
+        folder = jobs.directory(self.key)
+        job = jobs.read(folder)
+        job.update(status="ready", approved=True, visual="motion.mp4",
+                   visual_type="donor", narration="spoken.wav")
+        jobs.save(folder, job)
+        endpoint = self.url + "/render"
+        with patch("studio.jobs.subprocess.Popen") as worker:
+            for bad in (None, True, {}, "custom", "polished"):
+                self.assertEqual(self.client.post(endpoint, json={"mouth_finish": bad}).status_code, 422)
+            worker.assert_not_called()
+            for mode in ("steady", "combined", "detail", "polished", "complete", "standard"):
+                job["release"] = {"sha256": "a"*64}
+                jobs.save(folder, job)
+                response = self.client.post(endpoint, json={"finish":True, "mouth_finish":mode})
+                self.assertEqual(response.status_code, 202)
+                job = response.json()
+                self.assertEqual(job["mouth_finish"], mode)
+                self.assertNotIn("release", job)
+                job.update(status="ready")
+                jobs.save(folder, job)
+                self.client.post(endpoint, json={})
+            self.assertEqual(worker.call_count, 6)
+
     def test_finish_invalidates_preview_and_requires_motion(self):
         folder = jobs.directory(self.key)
         job = jobs.read(folder)
@@ -125,9 +149,24 @@ class ApiTests(unittest.TestCase):
             jobs.save(folder,current)
             self.client.post(self.url+"/render",json={})
             proc.assert_called_once()
+            for invalid in [{"pause_rest": 1}, {"pause_rest": True, "finish": False}]:
+                self.assertEqual(self.client.post(self.url+"/render", json=invalid).status_code, 422)
+            current["release"] = {"approved": True}
+            jobs.save(folder, current)
+            r = self.client.post(self.url+"/render", json={"pause_rest": True})
+            self.assertEqual(r.status_code, 202)
+            self.assertNotIn("release", r.json())
+            self.assertTrue(r.json()["pause_rest"])
+            self.assertEqual(proc.call_count,2)
+            current = jobs.read(folder)
+            current.update(status="ready", finish_report={"frames":200, "pause_frames":[23]})
+            jobs.save(folder, current)
+            self.client.post(self.url+"/render", json={})
+            self.assertEqual(proc.call_count,2)
             r=self.client.post(self.url+"/render",json={"finish":False})
             self.assertNotIn("finish_report",r.json())
-            self.assertEqual(proc.call_count,2)
+            self.assertFalse(r.json()["pause_rest"])
+            self.assertEqual(proc.call_count,3)
 
     def test_short_source_keeps_qualifier(self):
         from . import planner
@@ -170,6 +209,39 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.client.post("/jobs", json={**draft, **bad}).status_code, 422)
         with patch.object(planner.subprocess, "run", side_effect=OSError):
             self.assertEqual(self.client.post("/plans", json={"brief": brief}).status_code, 422)
+
+    def test_silence_recheck_preserves_first_reading_and_audio(self):
+        import wave
+        from pathlib import Path
+        from .audition import check
+
+        def result(words):
+            return ([Mock(text=words)], None)
+
+        with tempfile.TemporaryDirectory() as tmp, patch("studio.audition._recognizer") as factory:
+            path = Path(tmp) / "take.wav"
+            pcm = bytes([4, 8, 16, 32]) * 8000
+            with wave.open(str(path), "wb") as f:
+                f.setparams((2, 2, 8000, 0, "NONE", ""))
+                f.writeframes(pcm)
+            before = path.read_bytes()
+            read = factory.return_value.transcribe
+            read.side_effect = [result("back back"), result("back")]
+            outcome = check(path, "back")
+            self.assertTrue(outcome["issues"])
+            self.assertEqual(outcome["recheck"]["issues"], [])
+            replay = read.call_args.args[0]
+            with wave.open(replay, "rb") as f:
+                self.assertEqual(f.readframes(8000), pcm)
+                self.assertEqual(f.readframes(56000), bytes(56000 * 4))
+            read.side_effect = [result("back"), result("back")]
+            self.assertTrue(check(path, "back again")["recheck"]["issues"])
+            read.side_effect = [result("back"), RuntimeError("second pass failed")]
+            with self.assertLogs(level="ERROR"):
+                self.assertTrue(check(path, "back again")["issues"])
+            read.side_effect = [result("back")]
+            self.assertNotIn("recheck", check(path, "back"))
+            self.assertEqual(path.read_bytes(), before)
 
     def test_audition_checks(self):
         from .audition import compare
@@ -216,6 +288,70 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         self.key = response.json()["id"]
         self.url = "/jobs/" + self.key
+
+    def test_performance_copy_keeps_only_verified_generation_stages(self):
+        folder = jobs.directory(self.key)
+        source = jobs.read(folder)
+        cache = folder / "cache"
+        cache.mkdir()
+
+        def put(base, data, suffix):
+            name = hashlib.sha256(data).hexdigest() + suffix
+            (base / name).write_bytes(data)
+            return name
+
+        digest = put(cache, b"original", ".mp4")[:-4]
+        source.update(
+            status="ready",
+            approved=True,
+            preview_sha256=digest,
+            visual_type="donor",
+            visual=put(folder, b"visual", ".mp4"),
+            narration=put(folder, b"voice", ".wav"),
+            has_narration=True,
+            release={"sha256": digest},
+            finish=True,
+            finish_report={"frames": 20},
+            stock_take={"speaker": "fantine", "style": "contrast"},
+        )
+        for key, suffix in [
+            ("audio", ".wav"),
+            ("avatar", ".mp4"),
+            ("vertical", ".mp4"),
+        ]:
+            file = put(cache, key.encode(), suffix)
+            source["checkpoints"][key] = {"key": file[:-4], "sha256": file[:-4]}
+        jobs.save(folder, source)
+        url = self.url + "/finish-variant"
+        self.assertEqual(
+            self.client.post(url, json={"sha256": "0" * 64}).status_code, 422
+        )
+        response = self.client.post(url, json={"sha256": digest})
+        self.assertEqual(response.status_code, 201, response.text)
+        copy = response.json()
+        self.assertFalse(copy["approved"])
+        self.assertEqual(copy["status"], "draft")
+        self.assertEqual(copy["stock_take"], source["stock_take"])
+        self.assertEqual(set(copy["checkpoints"]), {"audio", "avatar"})
+        for name in ("release", "preview_sha256", "finish_report"):
+            self.assertNotIn(name, copy)
+        self.assertEqual(jobs.read(folder), source)
+        ref = "/jobs/" + copy["id"] + "/reference"
+        self.assertEqual(
+            self.client.get(ref, params={"sha256": "bad"}).status_code, 409
+        )
+        (cache / (digest + ".mp4")).write_bytes(b"corrupted")
+        self.assertEqual(
+            self.client.get(ref, params={"sha256": digest}).content, b"original"
+        )
+        self.assertEqual(
+            self.client.post(url, json={"sha256": digest}).status_code, 422
+        )
+        self.assertEqual(len(jobs.library()), 2)
+        (jobs.directory(copy["id"]) / "reference.mp4").write_bytes(b"edited")
+        self.assertEqual(
+            self.client.get(ref, params={"sha256": digest}).status_code, 409
+        )
 
     def test_legacy_episode_and_independent_variant(self):
         folder = jobs.directory(self.key)
