@@ -47,3 +47,24 @@ When the local word check flags a discrepancy on a short PCM16 take, it tries th
 Pass {"finish":true,"pause_rest":true} to the render endpoint to test the pause pass on a motion donor. Changing the option invalidates the preview and rebuilds the vertical stage while reusing the avatar. Omission keeps the previous setting unless you disable finishing. The finish_report.pause_frames list uses zero-based indices at finish_report.fps, before export cadence conversion. It can be empty. Existing reports can omit the field entirely. Compare against a second render with pause_rest set to false. Preserve the first preview before rerendering.
 
 Run python -m unittest test_phrase_rest in the motion environment for silence boundaries, stereo, speech timing, local pixel and stock delivery regressions. The Studio HTTP suite checks state changes, original take preservation and the silence recheck.
+
+### Compare mouth finishes on the same performance
+
+Open a ready motion job that has a saved narration and click **Copy performance for comparison**. The copy starts as a draft with the same script, visual, narration, stock credits, captions, eye settings and verified audio and avatar checkpoints. It keeps its own copy of the original preview. No profile, approval, review receipt, published status or vertical render is carried over. Copies use additional disk space. The existing **Duplicate as draft** action remains available for new performances.
+
+Approve the unchanged script in the copy, select automatic finishing, choose a mouth finish and render. Leave the eye and pause settings unchanged for a controlled comparison. Studio puts the muted reference on the left and the new preview on the right when both underlying performance checksums match. Use the right player or the frame buttons. Different export lengths can leave the shorter video at its last frame. Browser players can drift while playing, so pause for single-frame checks. Downloads and approvals apply only to the new cut. A changed avatar or padded audio disables the paired display.
+
+| API value | Effect |
+|---|---|
+| standard | Existing upper-incisor correction and rest behavior. Default. |
+| steady | Adds a short-term correction of the gap between two visible front teeth. Resets on occlusion or a tracking break. |
+| detail | Increases local contrast within the lip region, bounded by neighboring pixel values. |
+| combined | Steady plus detail. |
+| polished | Detail plus removal of narrow bright ridges on the closing seam after speech. |
+| complete | Combined plus the same closing-seam treatment. |
+
+Check the edges in motion, especially around lip contact. The steady option requires both sides of a visible central gap. It cannot re-create hidden tooth anatomy. The closing correction runs on the generated layer only while blending into a tracked, neutral donor mouth. Results depend on the input. Caption-only changes can reuse the selected vertical stage.
+
+For API use, POST /jobs/{id}/finish-variant with the current preview sha256 and an optional title. GET /jobs/{copy}/reference?sha256={originalDigest} returns the verified reference. Approve the copy's script and POST /jobs/{copy}/render with {"finish":true,"mouth_finish":"polished"}. Omitting mouth_finish retains the previous choice when finishing is active. Turning finishing off resets the choice to standard. A change invalidates review approval and selects a separate vertical cache key. The report includes incisor_frames and detail_frames, counts at native cadence before the delivery trim.
+
+Test the HTTP contract with python -m unittest studio.check_api studio.check_review_package. In the motion environment, use python -m unittest test_dental test_dental_detail test_finishing test_lip_detail test_phrase_rest test_speech_eyes. Check that the original still downloads unchanged, both previews seek together and the review ZIP contains the intended variant.

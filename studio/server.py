@@ -103,6 +103,25 @@ async def duplicate_job(key: str, req: Request):
     )
 
 
+@app.post("/jobs/{key}/finish-variant", status_code=201)
+async def finish_variant(key: str, req: Request):
+    body = await payload(req)
+    return await run_in_threadpool(
+        jobs.finish_variant, jobs.directory(key), body.get("sha256"), body.get("title")
+    )
+
+
+@app.get("/jobs/{key}/reference")
+def reference_preview(key: str, sha256: str):
+    folder = jobs.directory(key)
+    reference = jobs.read(folder).get("reference")
+    path = folder / "reference.mp4"
+    if (not reference or reference["sha256"] != sha256 or not path.is_file()
+            or jobs.sha(path) != sha256):
+        raise HTTPException(409, "Original comparison is unavailable.")
+    return FileResponse(path, media_type="video/mp4")
+
+
 @app.post("/plans")
 async def plan(req: Request):
     body = await payload(req)
@@ -202,6 +221,7 @@ async def upload(key, req, visual):
                     job.pop("eye_timeline", None)
                     job.pop("finish", None)
                     job.pop("pause_rest", None)
+                    job.pop("mouth_finish", None)
                     job.pop("finish_report", None)
                 else:
                     job.pop("stock_take", None)
@@ -335,6 +355,8 @@ async def captions(key: str, req: Request):
 @app.post("/jobs/{key}/render", status_code=202)
 async def render(key: str, req: Request):
     body = await payload(req)
+    if "mouth_finish" in body and not isinstance(body["mouth_finish"], str):
+        raise ValueError("Select a mouth finish.")
     for option in ("speech_eyes", "finish", "pause_rest"):
         if option in body and type(body[option]) is not bool:
             raise ValueError(f"{option} must be true or false.")
@@ -346,7 +368,7 @@ async def render(key: str, req: Request):
             raise ValueError("Invalid profile ID.") from None
     return await run_in_threadpool(
         jobs.start, jobs.directory(key), profile, body.get("speech_eyes"), body.get("finish"),
-        body.get("pause_rest")
+        body.get("pause_rest"), body.get("mouth_finish")
     )
 
 

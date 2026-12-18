@@ -181,6 +181,83 @@ def invalidate(folder, job):
     job.update(status="approved" if job["approved"] else "draft", error=None)
 
 
+def finish_variant(folder, digest, title=None):
+    """Copy an exact motion performance for finishing. Carry no approvals."""
+    with locked(folder):
+        source = read(folder)
+        if (
+            not isinstance(digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or source.get("preview_sha256") != digest
+            or source["status"] != "ready"
+        ):
+            raise ValueError(
+                "Select the current preview before copying the performance."
+            )
+        if source.get("visual_type") != "donor" or not source.get("narration"):
+            raise ValueError("Use a motion donor and a saved narration.")
+        draft = new_draft(source["brief"], title or source["title"][:64] + " · Finish")
+        for key in (
+            "script",
+            "plan",
+            "visual",
+            "visual_type",
+            "narration",
+            "has_narration",
+            "stock_take",
+            "captions",
+            "auto_captions",
+            "speech_eyes",
+            "eye_timeline",
+            "finish",
+            "pause_rest",
+            "mouth_finish",
+        ):
+            if key in source:
+                draft[key] = source[key]
+
+        with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+            staged = Path(tmp) / draft["id"]
+            cache = staged / "cache"
+            cache.mkdir(mode=0o700, parents=True)
+
+            def copy_verified(src, dst, expected):
+                if src.is_symlink() or not src.is_file():
+                    raise ValueError(
+                        "A source file is missing. Render the original again."
+                    )
+                shutil.copyfile(src, dst)
+                if sha(dst) != expected:
+                    raise ValueError("Source checksum mismatch. Copy cancelled.")
+
+            for key, suffix in (("visual", ".mp4"), ("narration", ".wav")):
+                name = source[key]
+                if not re.fullmatch(r"[0-9a-f]{64}" + re.escape(suffix), name):
+                    raise ValueError("Unrecognized media name.")
+                copy_verified(folder / name, staged / name, name[:-4])
+            for key, suffix in (("audio", ".wav"), ("avatar", ".mp4")):
+                stage = source["checkpoints"].get(key, {})
+                if not re.fullmatch(r"[0-9a-f]{64}", stage.get("key", "")):
+                    raise ValueError("Missing performance checkpoint.")
+                name = stage["key"] + suffix
+                copy_verified(
+                    folder / "cache" / name, cache / name, stage.get("sha256")
+                )
+                draft["checkpoints"][key] = stage
+            copy_verified(
+                folder / "cache" / (digest + ".mp4"), staged / "reference.mp4", digest
+            )
+            draft["reference"] = {
+                "job": source["id"],
+                "sha256": digest,
+                "avatar": source["checkpoints"]["avatar"]["sha256"],
+                "audio": source["checkpoints"]["audio"]["sha256"],
+            }
+            save(staged, draft)
+            staged.rename(folder.parent / draft["id"])
+        return draft
+
+
 def check_captions(cues):
     previous = 0
     if not isinstance(cues, list) or len(cues) > 60:
@@ -257,7 +334,7 @@ def inspect_visual(path, donor):
         raise ValueError("Choose a PNG or JPEG portrait.")
 
 
-def start(folder, profile, speech_eyes=None, finish=None, pause_rest=None):
+def start(folder, profile, speech_eyes=None, finish=None, pause_rest=None, mouth_finish=None):
     with locked(folder) as lock:
         job = read(folder)
         if (
@@ -280,17 +357,25 @@ def start(folder, profile, speech_eyes=None, finish=None, pause_rest=None):
             pause_rest = previous_rest and finish
         if pause_rest and not finish:
             raise ValueError("Relaxing the mouth during pauses requires finishing.")
+        previous_mouth = job.get("mouth_finish", "standard")
+        if mouth_finish is None:
+            mouth_finish = previous_mouth if finish else "standard"
+        if mouth_finish not in ("standard", "detail", "steady", "combined", "polished", "complete"):
+            raise ValueError("Unknown mouth finish.")
+        if mouth_finish != "standard" and not finish:
+            raise ValueError("Select finishing before adjusting mouth detail.")
         if speech_eyes is None:
             speech_eyes = previous
         if speech_eyes and job["visual_type"] != "donor":
             raise ValueError("Speech-driven eyes require a continuous MP4.")
         if (job["status"] == "ready" and profile == job["profile_id"]
                 and speech_eyes == previous and finish == previous_finish
-                and pause_rest == previous_rest):
+                and pause_rest == previous_rest and mouth_finish == previous_mouth):
             return job
         invalidate(folder, job)
         job.update(status="rendering", profile_id=profile, speech_eyes=speech_eyes, finish=finish)
         job["pause_rest"] = pause_rest
+        job["mouth_finish"] = mouth_finish
         if not finish:
             job.pop("finish_report", None)
         save(folder, job)

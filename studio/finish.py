@@ -123,7 +123,7 @@ def mouth(points, width, height):
     return center, (right - left) / span, span
 
 
-def settle(frame, original, geometry, phase):
+def settle(frame, original, geometry, phase, clean_contact=False):
     """Compress the aperture before blending to the matching neutral donor frame."""
     import cv2
 
@@ -150,15 +150,25 @@ def settle(frame, original, geometry, phase):
         (y + axis[0] * delta).astype("f"),
         cv2.INTER_LINEAR,
     )
+    if clean_contact and .27 < phase < 1:
+        # Compression can leave a horizontal highlight at the contact line.
+        # A vertical opening suppresses narrow bright peaks without widening
+        # the dark seam. Only process the generated layer before the blend.
+        kernel = np.ones((max(3, round(span * .014) * 2 + 1), 1), np.uint8)
+        low = cv2.morphologyEx(closed, cv2.MORPH_OPEN, kernel)
+        mask = smooth((.032 - abs(vertical)) / .019) * smooth((.355 - abs(u)) / .115)
+        closed = np.rint(closed + (low.astype(float) - closed) * mask[..., None]).astype(np.uint8)
     roi[:] = np.rint(closed + (donor.astype(float) - closed) * alpha[..., None]).astype(
         "uint8"
     )
 
 
-def video_pass(visual, picture, output, stop, intervals=()):
+def video_pass(visual, picture, output, stop, intervals=(), mouth_finish="standard"):
     import cv2
     import mediapipe as mp
     from dental import DentalStabilizer
+    from dental_detail import DentalDetail
+    from lip_detail import definition
     import phrase_rest
 
     cv2.setNumThreads(2)
@@ -252,6 +262,8 @@ def video_pass(visual, picture, output, stop, intervals=()):
     ):
         first = count
     dental = DentalStabilizer()
+    ridge = DentalDetail()
+    adjusted = defined = 0
     changed = 0
     schedule = phrase_rest.track(picture, fps, intervals, landmarks)
     relaxed = []
@@ -272,17 +284,23 @@ def video_pass(visual, picture, output, stop, intervals=()):
                         donor,
                         geometry[i - first],
                         (i - first + 1) / (0.25 * fps),
+                        clean_contact=mouth_finish in ("polished", "complete"),
                     )
                 elif points is None:
                     dental = DentalStabilizer()
-                elif dental.apply(frame, points):
-                    changed += 1
+                    ridge = DentalDetail()
+                else:
+                    changed += int(dental.apply(frame, points))
+                    if mouth_finish in ("steady", "combined", "complete"):
+                        adjusted += int(ridge.apply(frame, points))
                 if (
                     i < first
                     and i in schedule
                     and phrase_rest.relax(frame, *schedule[i])
                 ):
                     relaxed.append(i)
+                if mouth_finish in ("detail", "combined", "polished", "complete"):
+                    defined += int(definition(frame, points))
                 dst.stdin.write(frame.tobytes())
         finally:
             cap.release()
@@ -294,6 +312,8 @@ def video_pass(visual, picture, output, stop, intervals=()):
         "rest_start": first / fps if first < count else None,
         "dental_frames": changed,
         "pause_frames": relaxed,
+        "incisor_frames": adjusted,
+        "detail_frames": defined,
         "fps": fps,
     }
 
@@ -302,7 +322,7 @@ if __name__ == "__main__":
     visual, picture, audio, work = map(Path, sys.argv[1:5])
     stop, edits = audio_pass(audio, work / "mix.wav")
     intervals = []
-    if sys.argv[5:] == ["--pause-rest"]:
+    if "--pause-rest" in sys.argv[5:]:
         from phrase_rest import pauses
 
         with wave.open(str(audio), "rb") as fp:
@@ -310,6 +330,7 @@ if __name__ == "__main__":
             intervals = pauses(
                 pcm.reshape(-1, fp.getnchannels()) / 32768.0, fp.getframerate()
             )
-    report = video_pass(visual, picture, work / "finished.mp4", stop, intervals)
+    mode = next((s[8:] for s in sys.argv[5:] if s.startswith("--mouth=")), "standard")
+    report = video_pass(visual, picture, work / "finished.mp4", stop, intervals, mode)
     report.update(last_sound=stop, treated_ends=edits)
     (work / "finish.json").write_text(json.dumps(report))

@@ -40,14 +40,14 @@ def delivery_frames(report, captions):
     return min(450, math.ceil(30 * end))
 
 
-def finish_take(visual, picture, audio, temp, target, pause_rest=False):
+def finish_take(visual, picture, audio, temp, target, pause_rest=False, mouth_finish="standard"):
     from .avatar import model_home
 
     python = model_home() / "musetalk/venv/bin/python"
     subprocess.run(
         [str(python), "-B", str(Path(__file__).with_name("finish.py")),
          str(visual), str(picture), str(audio), str(temp),
-         *(["--pause-rest"] if pause_rest else [])],
+         "--mouth=" + mouth_finish, *(["--pause-rest"] if pause_rest else [])],
         env=dict(os.environ, OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="1"),
         check=True,
     )
@@ -190,7 +190,8 @@ def produce(folder):
         def compose(path):
             if job.get("finish"):
                 job["finish_report"] = finish_take(
-                    folder / job["visual"], picture, audio, temp, path, job.get("pause_rest", False)
+                    folder / job["visual"], picture, audio, temp, path, job.get("pause_rest", False),
+                    job.get("mouth_finish", "standard")
                 )
             else:
                 vertical_export(picture, audio, path, crf=14)
@@ -198,6 +199,8 @@ def produce(folder):
         version = "vertical-finish-v1" if job.get("finish") else "vertical-crf14"
         if job.get("finish") and job.get("pause_rest"):
             version = "vertical-pause-rest-v1"
+        if job.get("finish") and job.get("mouth_finish", "standard") != "standard":
+            version += "-mouth-v1-" + job["mouth_finish"]
         base = stage(
             "vertical",
             fingerprint(version, jobs.sha(picture), jobs.sha(audio)),

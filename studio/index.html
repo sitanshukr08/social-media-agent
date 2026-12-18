@@ -174,6 +174,13 @@
         background: #172a25;
         border-radius: 6px;
       }
+      .matched {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 315px));
+        gap: 12px;
+        margin-top: 12px;
+      }
+      .matched video { margin: 6px 0; aspect-ratio: 9 / 16; object-fit: contain }
       summary {
         cursor: pointer;
         font-weight: 650;
@@ -337,6 +344,15 @@
           <p id="eyeResult" class="message" role="status"></p>
           <label><input type="checkbox" id="finish" /> Finish the Reel automatically</label>
           <div id="pauseLabel" hidden>
+            <label for="mouthFinish">Mouth finish</label>
+            <select id="mouthFinish">
+              <option value="standard">Standard</option>
+              <option value="complete">Steady teeth, lip detail and clean closure</option>
+              <option value="polished">Lip detail and clean closure</option>
+              <option value="steady">Steady front teeth</option>
+              <option value="detail">Lip detail</option>
+              <option value="combined">Steady teeth and lip detail</option>
+            </select>
             <label><input type="checkbox" id="pauseRest" /> Relax the mouth during silent pauses (experimental)</label>
             <p class="hint">Check for a pale line or sudden reopening between sentences.</p>
           </div>
@@ -433,7 +449,15 @@
         <button class="primary" id="render">Render Reel</button
         ><button id="refresh">Refresh status</button>
         <p id="renderMessage" role="status" class="message"></p>
-        <video id="preview" controls playsinline hidden></video>
+        <div id="comparison">
+          <div id="originalPanel" hidden>Original
+            <video id="reference" muted playsinline preload="auto"></video>
+          </div>
+          <div><span id="variantLabel" hidden>Variant · sound on this side</span>
+            <video id="preview" controls playsinline hidden></video>
+          </div>
+        </div>
+        <p class="hint" id="syncNote" hidden></p>
         <div class="actions" id="frameTools" hidden aria-label="Inspect the delivered cut">
           <button id="previousFrame">Previous frame</button>
           <button id="nextFrame">Next frame</button>
@@ -446,6 +470,7 @@
             >Download review package</a
           >
           <button id="handoff" hidden>Approve this cut for handoff</button>
+          <button id="finishCopy" hidden>Copy performance for comparison</button>
         </div>
         <p id="releaseMessage" role="status" class="message"></p>
         <p id="connectHint" hidden class="hint">
@@ -570,6 +595,52 @@
       $("nextFrame").onclick = () => stepFrame(1);
       for (const event of ["loadedmetadata", "emptied", "seeked", "timeupdate"])
         previewMovie.addEventListener(event, updateFrameTools);
+
+      const original = $("reference");
+      function syncReference() {
+        if ($("originalPanel").hidden || !original.readyState) return;
+        const time = Math.min(previewMovie.currentTime, original.duration);
+        const stopped = previewMovie.paused || previewMovie.seeking ||
+          previewMovie.readyState < 3 || time >= original.duration;
+        if (stopped) original.pause();
+        if (Math.abs(original.currentTime - time) > (stopped ? .008 : .055))
+          original.currentTime = time;
+        original.playbackRate = previewMovie.playbackRate;
+        if (!stopped && original.paused) {
+          original.play().catch(e => {
+            if (e.name !== "AbortError") $("syncNote").textContent =
+              "Original playback stopped. Pause and step through the frames.";
+          });
+        }
+      }
+      for (const event of ["play","playing","pause","waiting","seeking","seeked","ratechange","timeupdate","ended"])
+        previewMovie.addEventListener(event, syncReference);
+      original.addEventListener("loadeddata", syncReference);
+      original.addEventListener("error", () => {
+        if (original.hasAttribute("src")) $("syncNote").textContent = "The original preview is unavailable.";
+      });
+      function comparePerformance(ready) {
+        const ref = ready && job.reference;
+        const matched = ref && job.checkpoints?.avatar?.sha256 === ref.avatar &&
+          job.checkpoints?.audio?.sha256 === ref.audio;
+        hide("syncNote", !ref);
+        $("syncNote").textContent = matched
+          ? "Use the controls on the right to play both cuts or step one frame at a time."
+          : "The performance changed. Frame comparison is unavailable.";
+        $("comparison").classList.toggle("matched", Boolean(matched));
+        hide("originalPanel", !matched);
+        hide("variantLabel", !matched);
+        if (matched) {
+          const path = route("/reference") + "?sha256=" + ref.sha256;
+          if (original.getAttribute("src") !== path) original.src = path;
+        } else if (original.hasAttribute("src")) {
+          original.pause();
+          original.removeAttribute("src");
+          original.load();
+        }
+        hide("finishCopy", !ready || job.visual_type !== "donor" || !job.has_narration);
+        $("finishCopy").disabled = working || editing;
+      }
 
       function currentLink() {
         const url = new URL(location.href);
@@ -728,16 +799,20 @@
         if (reset || eyes.dataset.visual !== job.visual || active) {
           eyes.checked = Boolean(job.speech_eyes);
           finish.checked = Boolean(job.finish);
+            $("mouthFinish").value = job.mouth_finish || "standard";
             $("pauseRest").checked = Boolean(job.pause_rest);
           eyes.dataset.visual = job.visual || "";
         }
         eyes.disabled = working || active || editing;
         finish.disabled = eyes.disabled;
+        $("mouthFinish").disabled = finish.disabled || !finish.checked;
         hide("pauseLabel", !finish.checked);
         $("pauseRest").disabled = finish.disabled || !finish.checked;
         const result = ready && job.finish && job.finish_report;
         $("finishResult").textContent = result
           ? [result.dental_frames + " frames with tooth corrections",
+             result.detail_frames ? result.detail_frames + " frames with lip detail" : null,
+             result.incisor_frames ? result.incisor_frames + " incisor adjustments" : null,
              result.rest_start == null ? "source rest skipped" : "mouth settled after " + result.rest_start.toFixed(2) + " s",
                result.treated_ends.length + " audio adjustments",
                job.pause_rest ? (result.pause_frames || []).length + " pause frames adjusted" : null].filter(Boolean).join(" · ")
@@ -790,6 +865,7 @@
           Boolean(job.preview_sha256);
         syncDestinations(released);
         $("handoff").disabled = working || released;
+        comparePerformance(ready);
         message(
           "releaseMessage",
           released ? "This exact cut is approved for handoff." : "",
@@ -1085,6 +1161,7 @@
             if (job.visual_type === "donor") {
               args.speech_eyes = $("speechEyes").checked;
               args.finish = $("finish").checked;
+              args.mouth_finish = args.finish ? $("mouthFinish").value : "standard";
               args.pause_rest = args.finish && $("pauseRest").checked;
             }
           await request(route("/render"), "POST", args);
@@ -1093,6 +1170,12 @@
         });
       $("refresh").onclick = () =>
         action("renderMessage", "refresh", () => refresh());
+      $("finishCopy").onclick = () =>
+        action("releaseMessage", "finishCopy", async () => {
+          const copy = await request(route("/finish-variant"), "POST", {sha256: lastPreview});
+          setJob(copy);
+          message("jobMessage", "Performance copied. Approve the script and render to compare finishes.");
+        });
       $("handoff").onclick = () =>
         action("releaseMessage", "handoff", async () => {
           await request(route("/approve-preview"), "POST", {
